@@ -284,6 +284,13 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 			m.closeFileView()
 		}
 		return m, nil
+	case "w":
+		if !m.fileView {
+			m.wordDiff = !m.wordDiff
+			m.status = map[bool]string{true: "word-level diff", false: "line-based diff"}[m.wordDiff]
+			m.refreshView()
+		}
+		return m, nil
 	case "ctrl+d":
 		m.moveLine(max(1, m.vp.VisibleLineCount()/2))
 		return m, nil

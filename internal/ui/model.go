@@ -102,6 +102,7 @@ type model struct {
 	fileOffset int
 	lineIdx    int
 	vp         viewport.Model
+	wordDiff   bool
 
 	fileView    bool
 	fileLines   []string
