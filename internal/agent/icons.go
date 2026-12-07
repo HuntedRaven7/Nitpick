@@ -1,0 +1,22 @@
+package agent
+
+import (
+	"os"
+	"strings"
+)
+
+// Nerd Font v3 glyphs (Font Awesome set, present in essentially every Nerd
+// Font). Override any one with NITPICK_ICON_OPENCODE etc. if your font differs.
+const (
+	baseIconOpencode = "\uf489" // nf-fa-terminal
+	baseIconClaude   = "\uf005" // nf-fa-star
+	baseIconCodex    = "\uf121" // nf-fa-code
+	baseIconPi       = "\uf1ec" // nf-fa-calculator
+)
+
+func icon(id, fallback string) string {
+	if v := os.Getenv("NITPICK_ICON_" + strings.ToUpper(id)); v != "" {
+		return v
+	}
+	return fallback
+}

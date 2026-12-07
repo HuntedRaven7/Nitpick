@@ -1,0 +1,365 @@
+package ui
+
+import (
+	"fmt"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	lipgloss "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/HuntedRaven7/nitpick/internal/agent"
+	"github.com/HuntedRaven7/nitpick/internal/diffx"
+	"github.com/HuntedRaven7/nitpick/internal/gitx"
+)
+
+var (
+	titleStyle    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("205"))
+	accentStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("110"))
+	dimStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("241"))
+	errorStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("203"))
+	addedStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("42"))
+	deletedStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("203"))
+	selectedStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("15")).Background(lipgloss.Color("238")).Bold(true)
+	commentStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
+	paneStyle     = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1)
+)
+
+// View satisfies tea.Model. The rendering itself lives in render so the rest
+// of the UI can stay in plain strings.
+func (m *model) View() tea.View {
+	return tea.NewView(m.render())
+}
+
+func (m *model) render() string {
+	if m.width == 0 {
+		return "Starting Nitpick…"
+	}
+	header := m.headerView()
+	footer := m.footerView()
+	bodyH := max(4, m.height-4)
+
+	var body string
+	if m.loading {
+		body = lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center,
+			accentStyle.Render("Loading diff…"))
+	} else {
+		switch m.screen {
+		case screenSource:
+			body = m.pickerView(m.sourceList.View())
+		case screenRef:
+			body = m.refView()
+		case screenReview:
+			body = m.reviewView()
+		case screenHarness:
+			body = m.pickerView(m.harnessList.View())
+		case screenSession:
+			body = m.pickerView(m.sessionList.View())
+		case screenSessionID:
+			body = m.sessionIDView()
+		case screenSending:
+			body = lipgloss.Place(m.width, bodyH, lipgloss.Center, lipgloss.Center,
+				accentStyle.Render("Sending comments to "+m.chosen.Name()+"…"))
+		case screenDone:
+			body = m.doneView()
+		}
+	}
+	if m.editing {
+		body = m.editorOverlay()
+	}
+	return lipgloss.JoinVertical(lipgloss.Left, header, body, footer)
+}
+
+func (m model) headerView() string {
+	label := m.sourceLabel()
+	agents := ""
+	for _, h := range agent.Detected() {
+		agents += h.Icon() + " " + h.Name() + "  "
+	}
+	line := fmt.Sprintf(" %s  %s  %s", titleStyle.Render("nitpick"), accentStyle.Render(m.repoName), dimStyle.Render(label))
+	if m.fileView {
+		if f, ok := m.currentFile(); ok {
+			line += "  " + accentStyle.Render("FILE: "+f.Path)
+		}
+	}
+	if agents != "" {
+		line += "  " + dimStyle.Render(strings.TrimSpace(agents))
+	}
+	return lipgloss.NewStyle().Width(m.width).Render(line)
+}
+
+func (m model) sourceLabel() string {
+	switch m.source {
+	case gitx.WorkingTree:
+		return "working tree vs HEAD"
+	case gitx.Staged:
+		return "staged vs HEAD"
+	case gitx.Ref:
+		return m.refBuf + " vs HEAD"
+	default:
+		return "choose a source"
+	}
+}
+
+func (m model) footerView() string {
+	hints := "j/k move · enter select · q quit"
+	switch m.screen {
+	case screenReview:
+		if m.fileView {
+			hints = "j/k file lines · enter open file · esc back to diff · n/p files · c comment · e edit · d delete · s send · q quit"
+		} else {
+			hints = "j/k diff lines · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · c comment · e edit · d delete · s send · q quit"
+		}
+	case screenRef:
+		hints = "type a ref · enter confirm · esc back"
+	case screenHarness:
+		hints = "j/k move · enter select · esc back · q quit"
+	case screenSession:
+		hints = "j/k move · enter send · i enter session ID · esc back · q quit"
+	case screenSessionID:
+		hints = "type a session ID · enter send · esc back"
+	case screenSending:
+		hints = "please wait…"
+	case screenDone:
+		hints = "enter/esc back to review · q quit"
+	}
+	if m.editing {
+		hints = "enter submit · esc cancel"
+	}
+	status := dimStyle.Render(m.status)
+	if m.loadErr != nil || (m.screen == screenDone && m.result.err != nil) {
+		status = errorStyle.Render(m.status)
+	}
+	return lipgloss.NewStyle().Width(m.width).Render(
+		lipgloss.JoinVertical(lipgloss.Left, status, dimStyle.Render(hints)))
+}
+
+func (m model) pickerView(content string) string {
+	box := paneStyle.Render(content)
+	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
+}
+
+func (m model) refView() string {
+	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left,
+		titleStyle.Render("Ref to compare against HEAD"),
+		"",
+		accentStyle.Render(m.refBuf)+dimStyle.Render("▍"),
+		"",
+		dimStyle.Render("Usually main or develop.")))
+	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
+}
+
+func (m model) sessionIDView() string {
+	label := "Session ID for " + m.chosen.Name()
+	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left,
+		titleStyle.Render(label),
+		"",
+		accentStyle.Render(m.sessionIDBuf)+dimStyle.Render("▍"),
+		"",
+		dimStyle.Render("Paste or type the ID of the session to resume.")))
+	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
+}
+
+func (m model) paneWidths() (side, center, comments, contentH int) {
+	side = min(28, max(16, m.width/5))
+	comments = min(34, max(20, m.width/4))
+	center = m.width - side - comments - 6
+	if center < 20 {
+		center = 20
+	}
+	contentH = max(6, m.height-7)
+	return side, center, comments, contentH
+}
+
+func (m model) reviewView() string {
+	side, center, comments, _ := m.paneWidths()
+	inner := m.innerHeight()
+	files := paneStyle.Width(side).Render(fitHeight(m.filesView(), inner, side-4))
+	diffPane := paneStyle.Render(fitHeight(m.vp.View(), inner, center))
+	notes := paneStyle.Width(comments).Render(fitHeight(m.commentsView(), inner, comments-4))
+	return lipgloss.JoinHorizontal(lipgloss.Top, files, diffPane, notes)
+}
+
+// fitHeight pads each line to width and adds blank lines so pane borders keep
+// their full width and height. Lip Gloss v2 pads short lines with zero-width
+// blanks, which collapses a pane to thin bars at the top of the screen.
+func fitHeight(s string, height, width int) string {
+	if width < 1 {
+		width = 1
+	}
+	lines := strings.Split(s, "\n")
+	if len(lines) > height {
+		lines = lines[:height]
+	}
+	for i, line := range lines {
+		switch w := lipgloss.Width(line); {
+		case w > width:
+			// lipgloss v2 wraps overlong lines, which silently grows the pane
+			// and leaves the other panes with borderless padding.
+			lines[i] = ansi.Truncate(line, width, "…")
+		case w < width:
+			lines[i] = line + strings.Repeat(" ", width-w)
+		}
+	}
+	for len(lines) < height {
+		lines = append(lines, strings.Repeat(" ", width))
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (m model) filesView() string {
+	var b strings.Builder
+	b.WriteString(titleStyle.Render("FILES") + "\n\n")
+	if len(m.diff.Files) == 0 {
+		b.WriteString(dimStyle.Render("No changed files."))
+		return b.String()
+	}
+	visible := max(1, m.innerHeight()-2)
+	start := m.fileOffset
+	end := min(len(m.diff.Files), start+visible)
+	if start > 0 {
+		b.WriteString(dimStyle.Render("  …") + "\n")
+	}
+	for i := start; i < end; i++ {
+		f := m.diff.Files[i]
+		name := f.Path
+		if i == m.fileIdx {
+			name = selectedStyle.Render(name)
+		} else {
+			name = accentStyle.Render(name)
+		}
+		count := 0
+		for _, c := range m.review.Comments {
+			if c.File == f.Path {
+				count++
+			}
+		}
+		marker := "  "
+		if count > 0 {
+			marker = commentStyle.Render(fmt.Sprintf("●%d ", count))
+		}
+		fmt.Fprintf(&b, "%s%s\n", marker, name)
+	}
+	if end < len(m.diff.Files) {
+		b.WriteString(dimStyle.Render("  …"))
+	}
+	return b.String()
+}
+
+func (m model) commentsView() string {
+	var b strings.Builder
+	b.WriteString(titleStyle.Render("COMMENTS") + "\n\n")
+	f, ok := m.currentFile()
+	if !ok {
+		b.WriteString(dimStyle.Render("No file selected."))
+		return b.String()
+	}
+	count := 0
+	for _, c := range m.review.Comments {
+		if c.File != f.Path {
+			continue
+		}
+		count++
+		fmt.Fprintf(&b, "%s %s\n%s\n\n", commentStyle.Render(fmt.Sprintf("L%d", c.Line)), accentStyle.Render(c.File), truncate(c.Body, 30))
+	}
+	if count == 0 {
+		b.WriteString(dimStyle.Render("None on this file. Press c on a line to add one."))
+	}
+	return b.String()
+}
+
+func (m model) editorOverlay() string {
+	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left,
+		titleStyle.Render(fmt.Sprintf("Comment on %s:%d", m.editFile, m.editLine)),
+		m.editor.View(),
+		dimStyle.Render("enter submit · esc cancel")))
+	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
+}
+
+func (m model) doneView() string {
+	headline := accentStyle.Render("Comments sent")
+	if m.result.err != nil {
+		headline = errorStyle.Render("Delivery failed: " + m.result.err.Error())
+	} else if m.dryRun {
+		headline = accentStyle.Render("Dry run — nothing was sent")
+	}
+	meta := dimStyle.Render(fmt.Sprintf("agent: %s   target: %s", m.result.harness, m.result.session))
+	prompt := m.result.prompt
+	lines := strings.Split(prompt, "\n")
+	if len(lines) > 18 {
+		lines = append(lines[:18], dimStyle.Render("… (truncated)"))
+	}
+	preview := paneStyle.Render(strings.Join(lines, "\n"))
+	return lipgloss.JoinVertical(lipgloss.Left, headline, "", meta, "", preview)
+}
+
+func (m *model) setDiffContent() {
+	f, ok := m.currentFile()
+	lines := m.currentLines()
+	if !ok || len(lines) == 0 {
+		m.vp.SetContent(dimStyle.Render("No differable lines in this file."))
+		m.vp.GotoTop()
+		return
+	}
+	rendered := make([]string, 0, len(lines))
+	for i, l := range lines {
+		count := len(m.review.At(f.Path, l.NewNo))
+		rendered = append(rendered, renderDiffLine(l, i == m.lineIdx, count, m.width/3))
+	}
+	m.vp.SetContent(strings.Join(rendered, "\n"))
+	m.ensureVisible()
+}
+
+func (m *model) setFileContent() {
+	f, ok := m.currentFile()
+	rendered := []string{dimStyle.Render("File could not be opened.")}
+	if ok && len(m.fileLines) > 0 {
+		rendered = make([]string, 0, len(m.fileLines))
+		for i, content := range m.fileLines {
+			no := i + 1
+			body := fmt.Sprintf("    %4d │ %s", no, truncate(content, max(12, m.width/3)))
+			if i == m.fileLineIdx {
+				body = selectedStyle.Render(body)
+			} else {
+				body = dimStyle.Render(body)
+			}
+			if count := len(m.review.At(f.Path, no)); count > 0 {
+				body += " " + commentStyle.Render(fmt.Sprintf("●%d", count))
+			}
+			rendered = append(rendered, body)
+		}
+	}
+	m.vp.SetContent(strings.Join(rendered, "\n"))
+	m.ensureVisible()
+}
+
+func renderDiffLine(l diffx.DiffLine, selected bool, comments int, width int) string {
+	marker := " "
+	num := fmt.Sprintf("%4d/%d", l.OldNo, l.NewNo)
+	style := dimStyle
+	switch l.Kind {
+	case diffx.Added:
+		marker, num, style = "+", fmt.Sprintf("    %4d", l.NewNo), addedStyle
+	case diffx.Deleted:
+		marker, num, style = "-", fmt.Sprintf("%4d    ", l.OldNo), deletedStyle
+	case diffx.Context:
+		num = fmt.Sprintf("%4d/%d", l.OldNo, l.NewNo)
+	}
+	body := fmt.Sprintf("%s %s │ %s", marker, num, truncate(l.Content, max(12, width)))
+	if selected {
+		return selectedStyle.Render(body)
+	}
+	out := style.Render(body)
+	if comments > 0 {
+		out += " " + commentStyle.Render(fmt.Sprintf("●%d", comments))
+	}
+	return out
+}
+
+func truncate(s string, maxRunes int) string {
+	r := []rune(s)
+	if len(r) <= maxRunes {
+		return s
+	}
+	return string(r[:maxRunes-1]) + "…"
+}

@@ -1,0 +1,64 @@
+package agent
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestSendCommands(t *testing.T) {
+	bin := t.TempDir()
+	logFile := filepath.Join(bin, "args.log")
+	for _, name := range []string{"opencode", "claude", "codex", "pi"} {
+		script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + logFile + "\n"
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	root := t.TempDir()
+
+	for _, h := range All {
+		if err := h.Send(context.Background(), root, "ses_42", "explain this"); err != nil {
+			t.Fatalf("%s.Send: %v", h.ID(), err)
+		}
+	}
+	data, err := os.ReadFile(logFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	want := []string{
+		"run --session ses_42 explain this",
+		"-p --resume ses_42 --permission-mode acceptEdits explain this",
+		"exec resume ses_42 explain this",
+		"--print --session ses_42 explain this",
+	}
+	if len(lines) != len(want) {
+		t.Fatalf("got %d commands: %q", len(lines), lines)
+	}
+	for i := range want {
+		if lines[i] != want[i] {
+			t.Errorf("command %d = %q, want %q", i, lines[i], want[i])
+		}
+	}
+}
+
+func TestSendNewSessionOmitsResume(t *testing.T) {
+	bin := t.TempDir()
+	logFile := filepath.Join(bin, "args.log")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + logFile + "\n"
+	if err := os.WriteFile(filepath.Join(bin, "opencode"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if err := (Opencode{}).Send(context.Background(), t.TempDir(), "", "hello"); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(logFile)
+	if strings.Contains(string(data), "--session") {
+		t.Errorf("new session should not pass --session: %q", data)
+	}
+}

@@ -1,0 +1,256 @@
+// Package ui implements the Nitpick terminal review flow.
+package ui
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"charm.land/bubbles/v2/list"
+	"charm.land/bubbles/v2/textarea"
+	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/HuntedRaven7/nitpick/internal/agent"
+	"github.com/HuntedRaven7/nitpick/internal/diffx"
+	"github.com/HuntedRaven7/nitpick/internal/gitx"
+	"github.com/HuntedRaven7/nitpick/internal/review"
+)
+
+type screen int
+
+const (
+	screenSource screen = iota
+	screenRef
+	screenReview
+	screenHarness
+	screenSession
+	screenSessionID
+	screenSending
+	screenDone
+)
+
+type choice struct {
+	title string
+	desc  string
+	id    string
+}
+
+func (c choice) Title() string       { return c.title }
+func (c choice) Description() string { return c.desc }
+func (c choice) FilterValue() string { return c.title + " " + c.desc }
+
+type diffLoadedMsg struct {
+	diff diffx.Diff
+	err  error
+}
+
+type sessionsLoadedMsg struct {
+	sessions []agent.Session
+	err      error
+}
+
+type sendResultMsg struct {
+	err     error
+	harness string
+	session string
+	prompt  string
+}
+
+type model struct {
+	repoRoot  string
+	draftPath string
+	repoName  string
+	dryRun    bool
+
+	screen screen
+	width  int
+	height int
+
+	sourceList list.Model
+	refBuf     string
+	source     gitx.Source
+	diff       diffx.Diff
+	loadErr    error
+
+	review     review.Review
+	fileIdx    int
+	fileOffset int
+	lineIdx    int
+	vp         viewport.Model
+
+	fileView    bool
+	fileLines   []string
+	fileLineIdx int
+
+	editor      textarea.Model
+	editing     bool
+	editFile    string
+	editLine    int
+	editContent string
+	editID      string
+
+	harnessList  list.Model
+	harnesses    []agent.Harness
+	chosen       agent.Harness
+	sessionList  list.Model
+	sessions     []agent.Session
+	sessionIDBuf string
+
+	status  string
+	loading bool
+	result  sendResultMsg
+}
+
+// New builds the root model. A pre-set source skips the startup picker.
+func New(root, draftPath string, saved review.Review, dryRun bool, preset gitx.Source, ref string) *model {
+	m := &model{
+		repoRoot:  root,
+		draftPath: draftPath,
+		repoName:  filepath.Base(root),
+		dryRun:    dryRun,
+		source:    preset,
+		review:    saved,
+		refBuf:    ref,
+	}
+
+	sourceItems := make([]list.Item, 0, len(gitx.Sources))
+	for i, s := range gitx.Sources {
+		desc := "Compare the current repository state"
+		switch s {
+		case gitx.WorkingTree:
+			desc = "Staged and unstaged changes against HEAD"
+		case gitx.Staged:
+			desc = "Only what is staged in the index"
+		case gitx.Ref:
+			desc = "Type a ref such as main or develop"
+		}
+		sourceItems = append(sourceItems, choice{title: fmt.Sprintf("%d. %s", i+1, s.Label()), desc: desc, id: string(s)})
+	}
+	m.sourceList = list.New(sourceItems, list.NewDefaultDelegate(), 70, 9)
+	m.sourceList.Title = "Nitpick — what are you reviewing?"
+	m.sourceList.SetShowStatusBar(false)
+
+	detected := agent.Detected()
+	m.harnesses = detected
+	harnessItems := make([]list.Item, 0, len(detected)+1)
+	for _, h := range detected {
+		harnessItems = append(harnessItems, choice{
+			title: fmt.Sprintf("%s %s", h.Icon(), h.Name()),
+			desc:  "installed — choose a session to send comments to",
+			id:    h.ID(),
+		})
+	}
+	if len(detected) == 0 {
+		harnessItems = append(harnessItems, choice{
+			title: "No agent harness found on PATH",
+			desc:  "Install opencode, claude, codex or pi, then restart Nitpick",
+			id:    "",
+		})
+	}
+	m.harnessList = list.New(harnessItems, list.NewDefaultDelegate(), 60, 8)
+	m.harnessList.Title = "Send comments to which agent?"
+	m.harnessList.SetShowStatusBar(false)
+
+	m.sessionList = list.New(nil, list.NewDefaultDelegate(), 60, 10)
+	m.sessionList.Title = "Choose a session"
+	m.sessionList.SetShowStatusBar(false)
+
+	m.vp = viewport.New(viewport.WithWidth(60), viewport.WithHeight(20))
+	m.vp.LeftGutterFunc = viewport.NoGutter
+	m.editor = textarea.New()
+	m.editor.Placeholder = "What should the agent change or explain?"
+	m.editor.Prompt = "> "
+	m.editor.SetWidth(60)
+	m.editor.SetHeight(5)
+	m.editor.SetValue("")
+
+	if preset != "" {
+		m.screen = screenReview
+		m.loading = true
+	}
+	return m
+}
+
+// Init kicks off the diff load when the source was supplied on the command line.
+func (m *model) Init() tea.Cmd {
+	if m.source != "" {
+		return loadDiffCmd(m.repoRoot, m.source, m.refBuf)
+	}
+	return nil
+}
+
+func loadDiffCmd(root string, source gitx.Source, ref string) tea.Cmd {
+	return func() tea.Msg {
+		raw, err := gitx.Diff(root, source, ref)
+		if err != nil {
+			return diffLoadedMsg{err: err}
+		}
+		return diffLoadedMsg{diff: diffx.Parse(raw)}
+	}
+}
+
+func loadSessionsCmd(h agent.Harness, root string) tea.Cmd {
+	return func() tea.Msg {
+		sessions, err := h.ListSessions(root)
+		if err != nil {
+			return sessionsLoadedMsg{err: err}
+		}
+		return sessionsLoadedMsg{sessions: sessions}
+	}
+}
+
+func sendCmd(h agent.Harness, root, sessionID, prompt string) tea.Cmd {
+	return func() tea.Msg {
+		err := h.Send(context.Background(), root, sessionID, prompt)
+		return sendResultMsg{err: err, harness: h.Name(), session: sessionTitle(sessionID), prompt: prompt}
+	}
+}
+
+func sessionTitle(id string) string {
+	if strings.TrimSpace(id) == "" {
+		return "new session"
+	}
+	if len(id) > 16 {
+		return id[:16] + "…"
+	}
+	return id
+}
+
+func (m *model) resize() {
+	if m.width < 20 || m.height < 10 {
+		return
+	}
+	listW := min(m.width-6, 76)
+	listH := max(5, min(m.height-10, 14))
+	m.sourceList.SetWidth(listW)
+	m.sourceList.SetHeight(listH)
+	m.harnessList.SetWidth(listW)
+	m.harnessList.SetHeight(listH)
+	m.sessionList.SetWidth(listW)
+	m.sessionList.SetHeight(listH)
+
+	sideW := min(28, max(16, m.width/5))
+	commentW := min(34, max(20, m.width/4))
+	centerW := m.width - sideW - commentW - 6
+	if centerW < 20 {
+		centerW = 20
+	}
+	m.vp.SetWidth(centerW)
+	m.vp.SetHeight(m.innerHeight())
+	m.editor.SetWidth(centerW)
+	m.editor.SetHeight(min(6, max(3, m.height-12)))
+	m.clampFileOffset()
+}
+
+// innerHeight is the number of content rows inside a pane border.
+func (m *model) innerHeight() int {
+	return max(1, m.height-9)
+}
+
+func (m *model) saveDraft() {
+	if err := review.Save(m.draftPath, m.review); err != nil {
+		m.status = fmt.Sprintf("could not save draft: %v", err)
+	}
+}

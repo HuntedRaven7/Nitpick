@@ -1,2 +1,122 @@
 # Nitpick
-An Easy Review Tool For Agents Who Slop Too Much
+
+Nitpick is a terminal review tool for diffs written by coding agents. You read the diff, pin comments to lines, then send those comments to a session of the agent that wrote the code. The agent resumes that session and works on your feedback.
+
+Nitpick uses Bubble Tea, Bubbles, and Lip Gloss. It detects which agent CLIs are installed and shows a Nerd Font glyph next to each one.
+
+## Install
+
+You need Go 1.26 or newer. The agent names use Nerd Font glyphs, so use a terminal with a patched font.
+
+```
+git clone https://github.com/HuntedRaven7/Nitpick.git
+cd Nitpick
+make build
+```
+
+The binary lands in `bin/nitpick`. Run `make help` for the other targets; `make check` runs formatting checks, vet, and the tests.
+
+## Review a diff
+
+Run Nitpick inside a git repository:
+
+```
+./nitpick
+```
+
+Pick one of three sources:
+
+- Working tree, staged and unstaged changes against `HEAD`
+- Staged changes only
+- A ref against `HEAD`, such as `main`
+
+The review screen has three panes: files on the left, the diff in the middle, and comments for the current file on the right.
+
+### Keys
+
+| Key | Action |
+| --- | --- |
+| `j` / `k` | Move between diff lines |
+| `ctrl+d` / `ctrl+u` | Move half a screen down or up |
+| `ctrl+f` / `ctrl+b` | Move a full screen down or up |
+| `g` / `G` | Jump to the first or last diff line |
+| `n` / `p` | Next or previous file |
+| `c` | Add a comment on the current line |
+| `e` | Edit the comment on the current line |
+| `d` | Delete the comment on the current line |
+| `s` | Send comments to an agent session |
+| `enter` | Open the full file for the selected file; submit a comment |
+| `esc` | Leave file view or cancel a comment |
+| `q` | Quit |
+
+Comments attach to a line that exists in the new version of a file in the diff view. Deleted lines cannot take a comment there.
+
+### Full-file view
+
+Press `enter` in the review screen to open the selected file's full contents in the center pane. `j`/`k` move through real file lines, and `c`/`e`/`d` add, edit, and delete comments on any line — including lines outside the diff. Press `esc` to return to the diff. `n`/`p` switches files in either view.
+
+A comment made in file view stores its source line so the delivered prompt still carries context when that line is not part of the diff.
+
+## Send comments
+
+Press `s`, pick an agent, then pick a session from that agent's sessions for the current repository. Nitpick formats the comments with the file, line number, and a short diff snippet, then runs the agent in print mode against the chosen session.
+
+The first entry in the session list is **New session**. It starts a fresh conversation instead of resuming one. If discovery finds no sessions, press `i` in the session picker to type or paste a session ID directly.
+
+Nitpick detects agents by looking for their binaries on `PATH`. Sessions come from each agent's own storage:
+
+| Agent | Session source | Delivery command |
+| --- | --- | --- |
+| `opencode` | `opencode session list --format json` | `opencode run --session <id> <prompt>` |
+| `claude` | `~/.claude/projects/**/*.jsonl` | `claude -p --resume <id> --permission-mode acceptEdits <prompt>` |
+| `codex` | `~/.codex/sessions/**/*.jsonl` | `codex exec resume <id> <prompt>` |
+| `pi` | `~/.pi/agent/sessions/**/*.jsonl` | `pi --print --session <id> <prompt>` |
+
+Nitpick filters sessions to the repository root, including sessions started in subdirectories or through symlinks. A `New session` choice leaves out the resume flag.
+
+Use `--dry-run` to build the prompt and preview it without contacting an agent:
+
+```
+./nitpick --dry-run
+```
+
+## Flags
+
+| Flag | Meaning |
+| --- | --- |
+| `--source working-tree\|staged\|ref` | Skip the source picker |
+| `--ref <ref>` | Ref to compare with `HEAD` when `--source=ref`, default `main` |
+| `--review <path>` | Where to save the draft, default `<repo>/.nitpick/review.json` |
+| `--dry-run` | Preview the prompt without sending it |
+
+## Drafts
+
+Nitpick saves comments to `.nitpick/review.json` as you add and delete them and loads that file on the next run. The `.gitignore` in this repo ignores `.nitpick/`.
+
+## Icons and settings
+
+The agent names use these Nerd Font v3 glyphs:
+
+| Agent | Codepoint | Nerd Font name |
+| --- | --- | --- |
+| `opencode` | `U+F489` | `nf-fa-terminal` |
+| `claude` | `U+F005` | `nf-fa-star` |
+| `codex` | `U+F121` | `nf-fa-code` |
+| `pi` | `U+F1EC` | `nf-fa-calculator` |
+
+Override a glyph when your font maps it differently, for example `NITPICK_ICON_PI='π'`. Other settings:
+
+| Variable | Meaning |
+| --- | --- |
+| `NITPICK_CLAUDE_PERMISSION_MODE` | Claude permission mode, default `acceptEdits` |
+| `NITPICK_CLAUDE_PROJECTS_DIR` | Override Claude session directory |
+| `NITPICK_CODEX_SESSIONS_DIR` | Override Codex session directory |
+| `NITPICK_PI_SESSION_DIR` | Override Pi session directory |
+
+## Add another agent
+
+Implement `agent.Harness` in `internal/agent` and add it to `agent.All`. Detection, session listing, and delivery all live behind that interface. Open issues track the agents we have not added yet.
+
+## Design notes
+
+[docs/DESIGN.md](docs/DESIGN.md) records the package layout and the decisions behind it.
