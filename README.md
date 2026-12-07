@@ -41,6 +41,7 @@ The review screen has three panes: files on the left, the diff in the middle, an
 | `ctrl+f` / `ctrl+b` | Move a full screen down or up |
 | `g` / `G` | Jump to the first or last diff line |
 | `n` / `p` | Next or previous file |
+| `N` | Jump to the next unresolved thread (wraps around) |
 | `c` | Add a comment on the current line |
 | `e` | Edit the comment on the current line |
 | `d` | Delete the comment on the current line |
@@ -77,6 +78,10 @@ Nitpick detects agents by looking for their binaries on `PATH`. Sessions come fr
 | `cline` | `cline history --json` | `cline --id <id> <prompt>` |
 | `cursor` | `~/.cursor/projects/<workspace>/agent-transcripts/**/*.jsonl` | `cursor-agent -p --resume <id> <prompt>` |
 | `gemini` | `~/.gemini/tmp/<project>/chats/*.json` or `*.jsonl` | `gemini -p --approval-mode auto_edit --resume <id> <prompt>` |
+| `amp` | `~/.local/share/amp/threads/*.json` | `amp threads continue <id> -x <prompt>` |
+| `kilo` | `kilo session list --format json --all` | `kilo run --session <id> <prompt>` |
+| `roo` | `~/.vscode-mock/global-storage/tasks/<id>/history_item.json` | `roo --print --session-id <id> <prompt>` |
+| `windsurf` | `~/.codeium/windsurf/cascade/*.pb` | `windsurf --print --resume <id> <prompt>` |
 
 Nitpick filters sessions to the repository root, including sessions started in subdirectories or through symlinks. A `New session` choice leaves out the resume flag.
 
@@ -144,9 +149,14 @@ Override a glyph when your font maps it differently, for example `NITPICK_ICON_P
 | `NITPICK_GEMINI_APPROVAL_MODE` | Gemini approval mode, default `auto_edit` |
 | `NITPICK_AIDER_CHAT_HISTORY_FILE` | Override aider chat history file, default `.aider.chat.history.md` in the repo |
 | `NITPICK_GEMINI_SESSIONS_DIR` | Override Gemini session directory |
+| `NITPICK_AMP_SESSION_DIR` | Override Amp thread directory, default `~/.local/share/amp/threads` |
+| `NITPICK_ROO_SESSION_DIR` | Override Roo task directory, default `~/.vscode-mock/global-storage/tasks` |
+| `NITPICK_WINDSURF_SESSION_DIR` | Override Cascade trajectory directory, default `~/.codeium/windsurf/cascade` |
 
 Aider keeps one chat per repository, so Nitpick lists it as a single session. Sending uses `aider --message <prompt>`, and resuming adds `--restore-chat-history`. The headless delivery adds `--yes-always` so aider never waits for confirmation.
 Gemini sessions live under `$GEMINI_CLI_HOME/tmp` when that variable is set, otherwise under `~/.gemini/tmp`. Session files carry a `projectHash` derived from the repository root, so sessions from other repositories are filtered out.
+
+Amp resumes local threads through `amp threads continue <id> -x`; threads that exist only on ampcode.com cannot be listed. Kilo's CLI is an OpenCode fork, so its session listing and `kilo run --session` flags follow OpenCode's shape. Roo reads the `history_item.json` metadata that the CLI writes beside each task. Windsurf Cascade trajectories are encrypted, so their workspace cannot be read locally: Nitpick attributes each local Cascade conversation to the repository being reviewed. Windsurf and Devin Desktop share a CLI; Nitpick detects `windsurf` first and falls back to `devin`. These CLI shapes are documented in each tool's docs but were not exercised against installed binaries here; adjust the flags with the project's issue tracker if a release changes them.
 
 ## Releases
 

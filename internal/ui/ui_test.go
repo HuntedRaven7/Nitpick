@@ -49,6 +49,18 @@ func sendWithCmd(m *model, msg tea.Msg) (*model, tea.Cmd) {
 	return next.(*model), cmd
 }
 
+// pickAndConfirm selects the highlighted session, then presses the send
+// confirmation key. The two presses are kept distinct on purpose: dispatch
+// must not happen at selection.
+func pickAndConfirm(t *testing.T, m *model) (*model, tea.Cmd) {
+	t.Helper()
+	m, cmd := sendWithCmd(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.screen != screenConfirmSend || cmd != nil {
+		t.Fatalf("after selection: screen = %v, cmd = %v, want confirm screen and no dispatch", m.screen, cmd)
+	}
+	return sendWithCmd(m, tea.KeyPressMsg{Code: 'y', Text: "y"})
+}
+
 func streamingModel(t *testing.T, script string) *model {
 	t.Helper()
 	bin := t.TempDir()
@@ -71,7 +83,7 @@ func streamingModel(t *testing.T, script string) *model {
 func TestDeliveryStreamsOutputThenSummarizes(t *testing.T) {
 	m := streamingModel(t, "#!/bin/sh\nprintf 'working line\\n'\nprintf 'finished line\\n'\n")
 
-	m, cmd := sendWithCmd(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	m, cmd := pickAndConfirm(t, m)
 	if m.screen != screenSending {
 		t.Fatalf("screen = %v, want screenSending", m.screen)
 	}
@@ -117,7 +129,7 @@ func TestDeliveryStreamsOutputThenSummarizes(t *testing.T) {
 func TestDeliveryStreamsFailureThenSummarizes(t *testing.T) {
 	m := streamingModel(t, "#!/bin/sh\nprintf 'agent failed\\n' >&2\nexit 1\n")
 
-	m, cmd := sendWithCmd(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	m, cmd := pickAndConfirm(t, m)
 	started := cmd().(sendStartedMsg)
 	m, cmd = sendWithCmd(m, started)
 	for {

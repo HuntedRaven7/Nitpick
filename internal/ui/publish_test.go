@@ -118,8 +118,8 @@ func TestPublishPostsUnresolvedThreadsAndKeepsDraft(t *testing.T) {
 	if string(before) != string(after) {
 		t.Fatalf("draft file changed: %q -> %q", before, after)
 	}
-	if !strings.Contains(m.footerView(), "P publish") {
-		t.Errorf("footer missing publish hint: %s", m.footerView())
+	if !strings.Contains(m.footerHints(), "P publish") {
+		t.Errorf("footer missing publish hint: %s", m.footerHints())
 	}
 }
 
