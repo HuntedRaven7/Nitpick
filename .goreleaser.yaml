@@ -1,0 +1,65 @@
+version: 2
+
+project_name: nitpick
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: nitpick
+    main: ./cmd/nitpick
+    binary: nitpick
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w
+
+archives:
+  - id: nitpick
+    ids:
+      - nitpick
+    formats:
+      - tar.gz
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - README.md
+      - LICENSE
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^ci:"
+      - "^chore(deps)"
+
+release:
+  prerelease: auto
+
+homebrew_casks:
+  - name: nitpick
+    ids:
+      - nitpick
+    binaries:
+      - nitpick
+    directory: Casks
+    homepage: https://github.com/HuntedRaven7/Nitpick
+    description: Terminal review tool for agent-written diffs
+    repository:
+      owner: HuntedRaven7
+      name: Nitpick
+      branch: main
+    commit_author:
+      name: goreleaserbot
+      email: bot@users.noreply.github.com
