@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"charm.land/bubbles/v2/list"
@@ -319,6 +320,9 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 		return m, cmd
 	case "v":
 		m.toggleResolveAtCursor()
+		return m, nil
+	case "N", "shift+n":
+		m.jumpToNextUnresolved()
 		return m, nil
 	case "d":
 		m.deleteAtCursor()
@@ -765,6 +769,114 @@ func (m *model) toggleResolveAtCursor() {
 	m.saveDraft()
 	m.refreshView()
 	m.status = "thread resolved"
+}
+
+// unresolvedPosition is an unresolved thread ordered by where it sits in the
+// review, so jumping moves predictably through files and lines.
+type unresolvedPosition struct {
+	fileIdx int
+	line    int
+	comment review.Comment
+}
+
+// unresolvedPositions derives the navigable threads from review.Unresolved.
+// Threads whose file is no longer in the diff are skipped: there is no line
+// to move the cursor to.
+func (m *model) unresolvedPositions() []unresolvedPosition {
+	positions := make([]unresolvedPosition, 0)
+	for _, c := range review.Unresolved(m.review) {
+		fileIdx := m.fileIndex(c.File)
+		if fileIdx < 0 {
+			continue
+		}
+		positions = append(positions, unresolvedPosition{fileIdx: fileIdx, line: c.Line, comment: c})
+	}
+	sort.SliceStable(positions, func(i, j int) bool {
+		if positions[i].fileIdx != positions[j].fileIdx {
+			return positions[i].fileIdx < positions[j].fileIdx
+		}
+		return positions[i].line < positions[j].line
+	})
+	return positions
+}
+
+func (m *model) fileIndex(path string) int {
+	for i, f := range m.diff.Files {
+		if f.Path == path {
+			return i
+		}
+	}
+	return -1
+}
+
+func (m *model) cursorPosition() (int, int) {
+	line := 0
+	if m.fileView {
+		line = m.fileLineIdx + 1
+	} else if lines := m.currentLines(); m.lineIdx < len(lines) {
+		line = lines[m.lineIdx].NewNo
+	}
+	return m.fileIdx, line
+}
+
+// jumpToNextUnresolved moves to the first unresolved thread after the cursor,
+// wrapping to the first one at the end. Resolved state comes only from
+// review.Unresolved, never from a second flag on the model.
+func (m *model) jumpToNextUnresolved() {
+	threads := review.Unresolved(m.review)
+	if len(threads) == 0 {
+		m.status = "all threads resolved"
+		return
+	}
+	positions := m.unresolvedPositions()
+	if len(positions) == 0 {
+		m.status = "no unresolved threads in this diff"
+		return
+	}
+
+	curFile, curLine := m.cursorPosition()
+	next := len(positions)
+	for i, p := range positions {
+		if p.fileIdx > curFile || (p.fileIdx == curFile && p.line > curLine) {
+			next = i
+			break
+		}
+	}
+	wrapped := next == len(positions)
+	if wrapped {
+		next = 0
+	}
+
+	p := positions[next]
+	m.gotoThread(p.comment)
+	status := fmt.Sprintf("unresolved thread %d/%d: %s:%d", next+1, len(positions), p.comment.File, p.comment.Line)
+	if wrapped {
+		status = "wrapped to " + status
+	}
+	m.status = status
+}
+
+// gotoThread puts the cursor on a thread's line in the active view. When the
+// line is not part of the diff (comments can be left outside it in file view),
+// it opens the full file at that line instead.
+func (m *model) gotoThread(c review.Comment) {
+	m.fileIdx = m.fileIndex(c.File)
+	m.clampFileOffset()
+	if !m.fileView {
+		for i, l := range m.currentLines() {
+			if l.NewNo == c.Line {
+				m.lineIdx = i
+				m.setDiffContent()
+				return
+			}
+		}
+	}
+	m.fileLineIdx = max(0, c.Line-1)
+	if !m.loadFileLines() {
+		return
+	}
+	m.fileView = true
+	m.setFileContent()
 }
 
 func (m *model) deleteAtCursor() {
