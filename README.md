@@ -71,6 +71,7 @@ Nitpick detects agents by looking for their binaries on `PATH`. Sessions come fr
 | `claude` | `~/.claude/projects/**/*.jsonl` | `claude -p --resume <id> --permission-mode acceptEdits <prompt>` |
 | `codex` | `~/.codex/sessions/**/*.jsonl` | `codex exec resume <id> <prompt>` |
 | `pi` | `~/.pi/agent/sessions/**/*.jsonl` | `pi --print --session <id> <prompt>` |
+| `cline` | `cline history --json` | `cline --id <id> <prompt>` |
 
 Nitpick filters sessions to the repository root, including sessions started in subdirectories or through symlinks. A `New session` choice leaves out the resume flag.
 
