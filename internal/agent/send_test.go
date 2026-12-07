@@ -11,7 +11,7 @@ import (
 func TestSendCommands(t *testing.T) {
 	bin := t.TempDir()
 	logFile := filepath.Join(bin, "args.log")
-	for _, name := range []string{"opencode", "claude", "codex", "pi", "copilot"} {
+	for _, name := range []string{"opencode", "claude", "codex", "pi", "copilot", "cline", "cn", "cursor-agent", "gemini", "aider"} {
 		script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + logFile + "\n"
 		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
 			t.Fatal(err)
@@ -36,6 +36,11 @@ func TestSendCommands(t *testing.T) {
 		"exec resume ses_42 explain this",
 		"--print --session ses_42 explain this",
 		"-p explain this --resume=ses_42",
+		"--id ses_42 explain this",
+		"-p --fork ses_42 explain this",
+		"-p --resume ses_42 explain this",
+		"-p --approval-mode auto_edit --resume ses_42 explain this",
+		"--yes-always --restore-chat-history --chat-history-file .aider.chat.history.md --message explain this",
 	}
 	if len(lines) != len(want) {
 		t.Fatalf("got %d commands: %q", len(lines), lines)
@@ -61,5 +66,22 @@ func TestSendNewSessionOmitsResume(t *testing.T) {
 	data, _ := os.ReadFile(logFile)
 	if strings.Contains(string(data), "--session") {
 		t.Errorf("new session should not pass --session: %q", data)
+	}
+}
+
+func TestClineSendNewSessionOmitsID(t *testing.T) {
+	bin := t.TempDir()
+	logFile := filepath.Join(bin, "args.log")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + logFile + "\n"
+	if err := os.WriteFile(filepath.Join(bin, "cline"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if err := (Cline{}).Send(context.Background(), t.TempDir(), "", "hello"); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(logFile)
+	if strings.TrimSpace(string(data)) != "hello" {
+		t.Errorf("new session command = %q, want %q", data, "hello")
 	}
 }
