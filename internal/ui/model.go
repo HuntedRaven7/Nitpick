@@ -158,7 +158,7 @@ func New(root, draftPath string, saved review.Review, dryRun bool, preset gitx.S
 	if len(detected) == 0 {
 		harnessItems = append(harnessItems, choice{
 			title: "No agent harness found on PATH",
-			desc:  "Install opencode, claude, codex or pi, then restart Nitpick",
+			desc:  "Install opencode, claude, codex, pi or cline, then restart Nitpick",
 			id:    "",
 		})
 	}

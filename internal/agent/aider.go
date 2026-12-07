@@ -70,12 +70,20 @@ func aiderChatTitle(path string) string {
 	return "aider chat"
 }
 
-func (Aider) Send(ctx context.Context, repoRoot, sessionID, prompt string) error {
+func aiderArgs(sessionID, prompt string) []string {
 	args := []string{"aider", "--yes-always"}
 	if strings.TrimSpace(sessionID) != "" {
 		args = append(args, "--restore-chat-history")
 	}
 	args = append(args, "--chat-history-file", aiderChatHistoryFile(), "--message", prompt)
-	_, err := runHarness(ctx, repoRoot, args...)
+	return args
+}
+
+func (Aider) Send(ctx context.Context, repoRoot, sessionID, prompt string) error {
+	_, err := runHarness(ctx, repoRoot, aiderArgs(sessionID, prompt)...)
 	return err
+}
+
+func (Aider) SendStream(ctx context.Context, repoRoot, sessionID, prompt string) (*Stream, error) {
+	return runHarnessStream(ctx, repoRoot, aiderArgs(sessionID, prompt)...)
 }

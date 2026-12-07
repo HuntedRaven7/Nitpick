@@ -10,6 +10,11 @@ var All = []Harness{
 	Claude{},
 	Codex{},
 	Pi{},
+	Copilot{},
+	Cline{},
+	Continue{},
+	Cursor{},
+	Gemini{},
 	Aider{},
 }
 
