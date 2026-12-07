@@ -13,6 +13,7 @@ const (
 	baseIconCodex    = "\uf121" // nf-fa-code
 	baseIconPi       = "\uf1ec" // nf-fa-calculator
 	baseIconGemini   = "\uf185" // nf-fa-sun
+	baseIconAider    = "\uf075" // nf-fa-comment
 )
 
 func icon(id, fallback string) string {
