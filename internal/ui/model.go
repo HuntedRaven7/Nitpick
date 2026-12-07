@@ -100,6 +100,7 @@ type model struct {
 	review     review.Review
 	fileIdx    int
 	fileOffset int
+	fileFilter string
 	lineIdx    int
 	vp         viewport.Model
 

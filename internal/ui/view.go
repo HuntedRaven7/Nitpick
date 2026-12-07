@@ -113,9 +113,9 @@ func (m model) footerView() string {
 		hints = "j/k worktrees · enter review selected · q quit"
 	case screenReview:
 		if m.fileView {
-			hints = "j/k file lines · enter open file · esc back to diff · n/p files · c comment · r reply · v resolve · e edit · d delete · a actions · s send · q quit"
+			hints = "j/k file lines · enter open file · esc back to diff · n/p files · type / + path to filter · esc clear · c comment · r reply · v resolve · e edit · d delete · a actions · s send · q quit"
 		} else {
-			hints = "j/k diff lines · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · c comment · r reply · v resolve · e edit · d delete · a actions · s send · q quit"
+			hints = "j/k diff lines · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · type / + path to filter · esc clear · c comment · r reply · v resolve · e edit · d delete · a actions · s send · q quit"
 		}
 	case screenFileAction:
 		hints = "j/k move · enter run action · esc back · q quit"
@@ -236,21 +236,30 @@ func fitHeight(s string, height, width int) string {
 
 func (m model) filesView() string {
 	var b strings.Builder
-	b.WriteString(titleStyle.Render("FILES") + "\n\n")
+	title := "FILES"
+	if q := strings.TrimSpace(m.fileFilter); q != "" {
+		title += "  /" + q
+	}
+	b.WriteString(titleStyle.Render(title) + "\n\n")
 	if len(m.diff.Files) == 0 {
 		b.WriteString(dimStyle.Render("No changed files."))
 		return b.String()
 	}
+	files := m.visibleFiles()
+	if len(files) == 0 {
+		b.WriteString(dimStyle.Render("No files match."))
+		return b.String()
+	}
 	visible := max(1, m.innerHeight()-2)
 	start := m.fileOffset
-	end := min(len(m.diff.Files), start+visible)
+	end := min(len(files), start+visible)
 	if start > 0 {
 		b.WriteString(dimStyle.Render("  …") + "\n")
 	}
 	for i := start; i < end; i++ {
-		f := m.diff.Files[i]
+		f := m.diff.Files[files[i]]
 		name := f.Path
-		if i == m.fileIdx {
+		if files[i] == m.fileIdx {
 			name = selectedStyle.Render(name)
 		} else {
 			name = accentStyle.Render(name)
@@ -267,7 +276,7 @@ func (m model) filesView() string {
 		}
 		fmt.Fprintf(&b, "%s%s\n", marker, name)
 	}
-	if end < len(m.diff.Files) {
+	if end < len(files) {
 		b.WriteString(dimStyle.Render("  …"))
 	}
 	return b.String()
