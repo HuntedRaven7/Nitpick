@@ -356,7 +356,7 @@ func keyText(key string) string {
 // until a file filter is active, the way j/k/q do in the session picker.
 func reviewCommandKey(text string) bool {
 	switch text {
-	case "j", "k", "J", "K", "g", "G", "n", "p", "c", "e", "r", "v", "V", "d", "a", "s", "N", "D", "w":
+	case "j", "k", "J", "K", "g", "G", "n", "p", "c", "e", "r", "v", "V", "d", "a", "s", "N", "D", "w", "P":
 		return true
 	}
 	return false
