@@ -113,6 +113,31 @@ Override a glyph when your font maps it differently, for example `NITPICK_ICON_P
 | `NITPICK_CODEX_SESSIONS_DIR` | Override Codex session directory |
 | `NITPICK_PI_SESSION_DIR` | Override Pi session directory |
 
+## Releases
+
+Stable releases are built when a version tag is pushed:
+
+```
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+The Release workflow runs GoReleaser and publishes archives and checksums for
+Linux and macOS on amd64 and arm64. It also writes the cask into `Casks/` in
+this repository, which makes the repository a Homebrew tap:
+
+```
+brew tap HuntedRaven7/Nitpick
+brew install --cask HuntedRaven7/Nitpick/nitpick
+```
+
+A Nightly workflow runs daily at 05:17 UTC and on manual dispatch. It builds a
+snapshot and replaces the `nightly` prerelease with the new archives and
+checksums. Nightly builds do not update the cask.
+
+Locally, `make release` runs the stable release from a pushed tag and
+`make nightly` builds a snapshot without publishing.
+
 ## Add another agent
 
 Implement `agent.Harness` in `internal/agent` and add it to `agent.All`. Detection, session listing, and delivery all live behind that interface. Open issues track the agents we have not added yet.
