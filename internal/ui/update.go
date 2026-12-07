@@ -36,6 +36,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.diff = msg.diff
 		m.loadErr = nil
 		m.fileIdx = 0
+		if files := m.visibleFiles(); len(files) > 0 {
+			m.fileIdx = files[0]
+		}
 		m.fileOffset = 0
 		m.commentOffset = 0
 		m.lineIdx = m.firstInterestingLine()
@@ -175,7 +178,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		}
 		if key == "q" && m.screen != screenSending && m.screen != screenRef && m.screen != screenSessionID &&
-			!(m.screen == screenSession && m.sessionFilter != "") {
+			!(m.screen == screenSession && m.sessionFilter != "") &&
+			!(m.screen == screenReview && m.fileFilter != "") {
 			return m, tea.Quit
 		}
 
@@ -310,7 +314,33 @@ func keyText(key string) string {
 	return ""
 }
 
+// reviewCommandKey lists the review shortcuts that keep their command meaning
+// until a file filter is active, the way j/k/q do in the session picker.
+func reviewCommandKey(text string) bool {
+	switch text {
+	case "j", "k", "J", "K", "g", "G", "n", "p", "c", "e", "r", "v", "V", "d", "a", "s", "N", "D", "w":
+		return true
+	}
+	return false
+}
+
 func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cmd) {
+	// File path filtering follows the session picker: type to filter,
+	// backspace trims, Escape clears. Once a filter is active, typed
+	// characters extend it instead of firing review commands.
+	if key == "esc" && m.fileFilter != "" {
+		m.setFileFilter("")
+		return m, nil
+	}
+	if key == "backspace" && m.fileFilter != "" {
+		runes := []rune(m.fileFilter)
+		m.setFileFilter(string(runes[:len(runes)-1]))
+		return m, nil
+	}
+	if text := keyText(key); text != "" && (m.fileFilter != "" || !reviewCommandKey(text)) {
+		m.setFileFilter(m.fileFilter + text)
+		return m, nil
+	}
 	switch key {
 	case "j", "down":
 		m.moveLine(1)
@@ -791,12 +821,57 @@ func (m *model) moveLine(delta int) {
 	m.refreshView()
 }
 
+// visibleFiles returns indices into diff.Files whose path matches the active
+// filter, in diff order. An empty filter matches every file.
+func (m *model) visibleFiles() []int {
+	query := strings.Trim(strings.ToLower(strings.TrimSpace(m.fileFilter)), "/")
+	out := make([]int, 0, len(m.diff.Files))
+	for i, f := range m.diff.Files {
+		if query == "" || strings.Contains(strings.ToLower(f.Path), query) {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+// filePosition finds idx in the visible list, defaulting to its first row.
+func filePosition(files []int, idx int) int {
+	for pos, i := range files {
+		if i == idx {
+			return pos
+		}
+	}
+	return 0
+}
+
+// setFileFilter mirrors the session picker's type-to-filter behavior: rebuild
+// the visible list and move the selection to its first match.
+func (m *model) setFileFilter(filter string) {
+	m.fileFilter = filter
+	m.fileOffset = 0
+	files := m.visibleFiles()
+	m.fileView = false
+	if len(files) > 0 {
+		m.fileIdx = files[0]
+		m.lineIdx = m.firstInterestingLine()
+	}
+	m.refreshView()
+	if filter == "" {
+		m.status = "file filter cleared"
+	} else if len(files) == 0 {
+		m.status = fmt.Sprintf("no files match %q", filter)
+	} else {
+		m.status = fmt.Sprintf("%d/%d files match %q", len(files), len(m.diff.Files), filter)
+	}
+}
+
 func (m *model) changeFile(delta int) {
-	files := len(m.diff.Files)
-	if files == 0 {
+	files := m.visibleFiles()
+	if len(files) == 0 {
 		return
 	}
-	m.fileIdx = (m.fileIdx + delta + files) % files
+	pos := (filePosition(files, m.fileIdx) + delta + len(files)) % len(files)
+	m.fileIdx = files[pos]
 	m.clampFileOffset()
 	m.commentOffset = 0
 	if m.fileView {
@@ -851,15 +926,21 @@ func (m *model) loadFileLines() bool {
 }
 
 func (m *model) clampFileOffset() {
+	files := m.visibleFiles()
 	visible := max(1, m.innerHeight()-2)
-	if m.fileOffset > len(m.diff.Files)-visible {
-		m.fileOffset = max(0, len(m.diff.Files)-visible)
+	if len(files) == 0 {
+		m.fileOffset = 0
+		return
 	}
-	if m.fileIdx < m.fileOffset {
-		m.fileOffset = m.fileIdx
+	if m.fileOffset > len(files)-visible {
+		m.fileOffset = max(0, len(files)-visible)
 	}
-	if m.fileIdx >= m.fileOffset+visible {
-		m.fileOffset = m.fileIdx - visible + 1
+	pos := filePosition(files, m.fileIdx)
+	if pos < m.fileOffset {
+		m.fileOffset = pos
+	}
+	if pos >= m.fileOffset+visible {
+		m.fileOffset = pos - visible + 1
 	}
 }
 

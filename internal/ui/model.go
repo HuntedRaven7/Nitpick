@@ -113,6 +113,7 @@ type model struct {
 	review     review.Review
 	fileIdx    int
 	fileOffset int
+	fileFilter string
 	lineIdx    int
 	// commentOffset is the first comment-pane line shown when the thread
 	// list is taller than the pane.
