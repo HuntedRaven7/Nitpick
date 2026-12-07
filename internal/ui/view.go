@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/HuntedRaven7/nitpick/internal/agent"
+	"github.com/HuntedRaven7/nitpick/internal/config"
 	"github.com/HuntedRaven7/nitpick/internal/diffx"
 	"github.com/HuntedRaven7/nitpick/internal/gitx"
 	"github.com/HuntedRaven7/nitpick/internal/review"
@@ -135,29 +136,55 @@ func (m model) sourceLabel() string {
 	}
 }
 
+func (m model) key(action string) string { return m.keys.Display(action) }
+
+// keyPair shortens the second key when it shares a modifier prefix with the
+// first, so the default half-page hint reads "ctrl+d/u" rather than
+// "ctrl+d/ctrl+u".
+func (m model) keyPair(first, second string) string {
+	a, b := m.key(first), m.key(second)
+	if i := strings.LastIndex(a, "+"); i >= 0 && strings.HasPrefix(b, a[:i+1]) {
+		b = b[i+1:]
+	}
+	return a + "/" + b
+}
+
 func (m model) footerHints() string {
-	hints := "j/k move · enter select · q quit"
+	k, kp := m.key, m.keyPair
+	hints := k(config.ActionMoveDown) + "/" + k(config.ActionMoveUp) + " move · enter select · " + k(config.ActionQuit) + " quit"
 	switch m.screen {
 	case screenWorktree:
-		hints = "j/k worktrees · enter review selected · q quit"
+		hints = k(config.ActionMoveDown) + "/" + k(config.ActionMoveUp) + " worktrees · enter review selected · " + k(config.ActionQuit) + " quit"
 	case screenReview:
 		publishHint := ""
 		if m.source == gitx.PR {
-			publishHint = " · P publish"
+			publishHint = " · " + k(config.ActionPublish) + " publish"
 		}
 		if m.editing {
 			if m.templateOpen {
-				hints = "j/k choose template · enter insert · esc back to editor"
+				hints = k(config.ActionMoveDown) + "/" + k(config.ActionMoveUp) + " choose template · enter insert · esc back to editor"
 			} else {
-				hints = "type comment · ctrl+t templates · ctrl+s submit · esc cancel"
+				hints = "type comment · " + k(config.ActionTemplates) + " templates · " + k(config.ActionSubmit) + " submit · esc cancel"
 			}
 		} else if m.fileView {
-			hints = "j/k file lines · J/K or wheel scroll comments · enter open file · esc back to diff · n/p files · type / + path to filter · esc clear · N next unresolved · c comment · r reply · v resolve · V resolve all · e edit · d delete · a actions · D drafts · s send" + publishHint + " · q quit"
+			hints = k(config.ActionMoveDown) + "/" + k(config.ActionMoveUp) + " file lines · " + k(config.ActionCommentDown) + "/" + k(config.ActionCommentUp) + " or wheel scroll comments · enter open file · esc back to diff · " +
+				k(config.ActionNextFile) + "/" + k(config.ActionPrevFile) + " files · type / + path to filter · esc clear · " +
+				k(config.ActionNextUnresolved) + " next unresolved · " + k(config.ActionAddComment) + " comment · " + k(config.ActionReply) + " reply · " +
+				k(config.ActionToggleResolve) + " resolve · " + k(config.ActionResolveAll) + " resolve all · " + k(config.ActionEditComment) + " edit · " +
+				k(config.ActionDeleteComment) + " delete · " + k(config.ActionFileActions) + " actions · " + k(config.ActionDrafts) + " drafts · " +
+				k(config.ActionSend) + " send" + publishHint + " · " + k(config.ActionQuit) + " quit"
 		} else {
-			hints = "j/k diff lines · w word diff · J/K or wheel scroll comments · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · type / + path to filter · esc clear · N next unresolved · c comment · r reply · v resolve · V resolve all · e edit · d delete · a actions · D drafts · s send" + publishHint + " · q quit"
+			hints = k(config.ActionMoveDown) + "/" + k(config.ActionMoveUp) + " diff lines · " + k(config.ActionWordDiff) + " word diff · " +
+				k(config.ActionCommentDown) + "/" + k(config.ActionCommentUp) + " or wheel scroll comments · enter open file · " +
+				kp(config.ActionHalfPageDown, config.ActionHalfPageUp) + " half page · " + k(config.ActionGoTop) + "/" + k(config.ActionGoBottom) + " top/bottom · " +
+				k(config.ActionNextFile) + "/" + k(config.ActionPrevFile) + " files · type / + path to filter · esc clear · " +
+				k(config.ActionNextUnresolved) + " next unresolved · " + k(config.ActionAddComment) + " comment · " + k(config.ActionReply) + " reply · " +
+				k(config.ActionToggleResolve) + " resolve · " + k(config.ActionResolveAll) + " resolve all · " + k(config.ActionEditComment) + " edit · " +
+				k(config.ActionDeleteComment) + " delete · " + k(config.ActionFileActions) + " actions · " + k(config.ActionDrafts) + " drafts · " +
+				k(config.ActionSend) + " send" + publishHint + " · " + k(config.ActionQuit) + " quit"
 		}
 	case screenFileAction:
-		hints = "j/k move · enter run action · esc back · q quit"
+		hints = k(config.ActionMoveDown) + "/" + k(config.ActionMoveUp) + " move · enter run action · esc back · " + k(config.ActionQuit) + " quit"
 	case screenConfirmDiscard:
 		hints = "y confirm discard · enter/esc/n cancel"
 	case screenConfirmResolveAll:
@@ -171,18 +198,18 @@ func (m model) footerHints() string {
 			hints = "type a ref · enter confirm · esc back"
 		}
 	case screenSession:
-		hints = "type to filter by title/ID · ↑/↓ move · enter send · esc clear/back · i manual ID when empty · q quit"
+		hints = "type to filter by title/ID · ↑/↓ move · enter send · esc clear/back · i manual ID when empty · " + k(config.ActionQuit) + " quit"
 	case screenSessionID:
 		hints = "type a session ID · enter review prompt · esc back"
 	case screenSending:
 		hints = "please wait…"
 	case screenResolve:
-		hints = "y/enter resolve these threads · n/esc keep them unresolved · q quit"
+		hints = "y/enter resolve these threads · n/esc keep them unresolved · " + k(config.ActionQuit) + " quit"
 	case screenDone:
-		hints = "enter/esc back to review · q quit"
+		hints = "enter/esc back to review · " + k(config.ActionQuit) + " quit"
 	}
 	if m.editing {
-		return "enter submit · esc cancel"
+		return "enter/" + k(config.ActionSubmit) + " submit · esc cancel"
 	}
 	return hints
 }
@@ -482,7 +509,7 @@ func (m model) editorOverlay() string {
 	}
 	if m.templateOpen {
 		templates := m.templates
-		lines = append(lines, dimStyle.Render("j/k choose · enter insert · esc back"))
+		lines = append(lines, dimStyle.Render(m.key(config.ActionMoveDown)+"/"+m.key(config.ActionMoveUp)+" choose · enter insert · esc back"))
 		for i, tmpl := range templates {
 			label := truncate(fmt.Sprintf("%2d  %s — %s", i+1, tmpl.Label, tmpl.Body), max(8, m.width-6))
 			if i == m.templateIdx {

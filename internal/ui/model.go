@@ -14,6 +14,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/HuntedRaven7/nitpick/internal/agent"
+	"github.com/HuntedRaven7/nitpick/internal/config"
 	"github.com/HuntedRaven7/nitpick/internal/diffx"
 	"github.com/HuntedRaven7/nitpick/internal/gitx"
 	"github.com/HuntedRaven7/nitpick/internal/review"
@@ -102,6 +103,7 @@ type model struct {
 	draftPath   string
 	repoName    string
 	dryRun      bool
+	keys        config.KeyMap
 
 	worktrees    []gitx.Worktree
 	worktreeList list.Model
@@ -181,6 +183,7 @@ func New(root, draftPath string, saved review.Review, dryRun bool, preset gitx.S
 		draftPath: draftPath,
 		repoName:  filepath.Base(root),
 		dryRun:    dryRun,
+		keys:      config.DefaultKeyMap(),
 		source:    preset,
 		review:    saved,
 		refBuf:    ref,

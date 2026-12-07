@@ -35,6 +35,7 @@ type AgentOptions struct {
 type Config struct {
 	Defaults  Defaults                `toml:"defaults"`
 	Templates []Template              `toml:"templates"`
+	Keys      map[string]string       `toml:"keys"`
 	Agents    map[string]AgentOptions `toml:"agents"`
 }
 
@@ -76,6 +77,9 @@ func Load(path string) (Config, error) {
 
 // Validate rejects values that would put the UI in an unknown state.
 func (c Config) Validate() error {
+	if _, err := ResolveKeyMap(c.Keys); err != nil {
+		return err
+	}
 	switch c.Defaults.Source {
 	case "", "working-tree", "staged", "ref", "pr":
 	default:
