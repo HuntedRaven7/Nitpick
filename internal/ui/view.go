@@ -80,6 +80,17 @@ func (m model) headerView() string {
 		agents += h.Icon() + " " + h.Name() + "  "
 	}
 	line := fmt.Sprintf(" %s  %s  %s", titleStyle.Render("nitpick"), accentStyle.Render(m.repoName), dimStyle.Render(label))
+	if len(m.diff.Files) > 0 {
+		stats := m.diff.Stats()
+		files := fmt.Sprintf("%d file", stats.Files)
+		if stats.Files != 1 {
+			files += "s"
+		}
+		line += "  " + dimStyle.Render(files) +
+			"  " + addedStyle.Render(fmt.Sprintf("+%d", stats.Additions)) +
+			"  " + deletedStyle.Render(fmt.Sprintf("-%d", stats.Deletions)) +
+			"  " + commentStyle.Render(fmt.Sprintf("%d unresolved", len(review.Unresolved(m.review))))
+	}
 	if m.fileView {
 		if f, ok := m.currentFile(); ok {
 			line += "  " + accentStyle.Render("FILE: "+f.Path)
