@@ -101,10 +101,11 @@ type model struct {
 	editContent string
 	editID      string
 
-	chosen       agent.Harness
-	sessionList  list.Model
-	sessions     []agent.Session
-	sessionIDBuf string
+	chosen        agent.Harness
+	sessionList   list.Model
+	sessions      []agent.Session
+	sessionIDBuf  string
+	sessionFilter string
 
 	status  string
 	loading bool
@@ -146,6 +147,7 @@ func New(root, draftPath string, saved review.Review, dryRun bool, preset gitx.S
 	m.sessionList = list.New(nil, list.NewDefaultDelegate(), 60, 10)
 	m.sessionList.Title = "Choose a session"
 	m.sessionList.SetShowStatusBar(false)
+	m.sessionList.SetFilteringEnabled(false)
 
 	m.vp = viewport.New(viewport.WithWidth(60), viewport.WithHeight(20))
 	m.vp.LeftGutterFunc = viewport.NoGutter

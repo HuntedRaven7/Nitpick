@@ -61,6 +61,7 @@ A comment made in file view stores its source line so the delivered prompt still
 
 Press `s` to open one session list with sessions from every detected agent, each marked with that agent's Nerd Font icon. The highlighted session determines both the agent and the conversation to resume; Nitpick formats the comments with the file, line number, and a short diff snippet, then runs that agent in print mode against the chosen session.
 
+The first entry in the session list is **New session**. It starts a fresh conversation instead of resuming one. Type in the session picker to filter the list by title or session ID; `enter` sends to the highlighted match and `esc` clears the filter. If discovery finds no sessions, press `i` in the session picker to type or paste a session ID directly.
 Each detected agent has its own **New session** entry, which starts a fresh conversation instead of resuming one. Press `i` to type or paste a session ID directly for the agent of the highlighted row.
 
 Nitpick detects agents by looking for their binaries on `PATH`. Sessions come from each agent's own storage:

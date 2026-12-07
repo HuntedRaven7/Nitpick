@@ -117,7 +117,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if key == "ctrl+c" {
 			return m, tea.Quit
 		}
-		if key == "q" && m.screen != screenSending && m.screen != screenRef && m.screen != screenSessionID {
+		if key == "q" && m.screen != screenSending && m.screen != screenRef && m.screen != screenSessionID &&
+			!(m.screen == screenSession && m.sessionFilter != "") {
 			return m, tea.Quit
 		}
 
@@ -289,7 +290,18 @@ func (m *model) sessionHarness() agent.Harness {
 
 func (m *model) updateSession(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cmd) {
 	if key == "esc" {
+		if m.sessionFilter != "" {
+			m.sessionFilter = ""
+			m.buildSessionItems()
+			return m, nil
+		}
 		m.screen = screenReview
+		return m, nil
+	}
+	if key == "backspace" && m.sessionFilter != "" {
+		runes := []rune(m.sessionFilter)
+		m.sessionFilter = string(runes[:len(runes)-1])
+		m.buildSessionItems()
 		return m, nil
 	}
 	if key == "i" {
@@ -300,6 +312,13 @@ func (m *model) updateSession(msg tea.KeyPressMsg, key string) (tea.Model, tea.C
 		m.screen = screenSessionID
 		m.status = "type a session ID, then Enter"
 		return m, nil
+	}
+	if text := keyText(key); text != "" {
+		if m.sessionFilter != "" || (text != "j" && text != "k" && text != "q") {
+			m.sessionFilter += text
+			m.buildSessionItems()
+			return m, nil
+		}
 	}
 	var cmd tea.Cmd
 	m.sessionList, cmd = m.sessionList.Update(msg)
@@ -629,15 +648,27 @@ func (m *model) beginSend() tea.Cmd {
 }
 
 func (m *model) buildSessionItems() {
+	title := "Choose a session"
+	query := strings.ToLower(strings.TrimSpace(m.sessionFilter))
+	if query != "" {
+		title += "  /" + m.sessionFilter
+	}
+	m.sessionList.Title = title
+
 	var items []list.Item
-	for _, h := range agent.Detected() {
-		items = append(items, choice{
-			title:   fmt.Sprintf("%s ＋ New session", h.Icon()),
-			desc:    h.Name() + " · start a fresh conversation with these comments",
-			agentID: h.ID(),
-		})
+	if query == "" {
+		for _, h := range agent.Detected() {
+			items = append(items, choice{
+				title:   fmt.Sprintf("%s ＋ New session", h.Icon()),
+				desc:    h.Name() + " · start a fresh conversation with these comments",
+				agentID: h.ID(),
+			})
+		}
 	}
 	for _, s := range m.sessions {
+		if query != "" && !strings.Contains(strings.ToLower(s.Title), query) && !strings.Contains(strings.ToLower(s.ID), query) {
+			continue
+		}
 		if s.AgentID == "" {
 			if m.chosen != nil {
 				s.AgentID = m.chosen.ID()
@@ -661,4 +692,7 @@ func (m *model) buildSessionItems() {
 		})
 	}
 	m.sessionList.SetItems(items)
+	if query != "" {
+		m.sessionList.GoToStart()
+	}
 }

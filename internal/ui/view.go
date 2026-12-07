@@ -109,6 +109,7 @@ func (m model) footerView() string {
 	case screenRef:
 		hints = "type a ref · enter confirm · esc back"
 	case screenSession:
+		hints = "type to filter by title/ID · ↑/↓ move · enter send · esc clear/back · i manual ID when empty · q quit"
 		hints = "j/k move · enter send · i enter session ID for highlighted agent · esc back · q quit"
 	case screenSessionID:
 		hints = "type a session ID · enter send · esc back"
