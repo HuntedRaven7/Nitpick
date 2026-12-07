@@ -59,6 +59,8 @@ func (m *model) render() string {
 			body = m.pickerView(m.actionList.View())
 		case screenConfirmDiscard:
 			body = m.confirmDiscardView()
+		case screenConfirmSend:
+			body = m.confirmSendView()
 		case screenSessionID:
 			body = m.sessionIDView()
 		case screenSending:
@@ -135,6 +137,8 @@ func (m model) footerHints() string {
 		hints = "j/k move · enter run action · esc back · q quit"
 	case screenConfirmDiscard:
 		hints = "y confirm discard · enter/esc/n cancel"
+	case screenConfirmSend:
+		hints = "y/enter send · esc/n cancel"
 	case screenRef:
 		if m.source == gitx.PR {
 			hints = "PR number or URL · enter confirm · esc back"
@@ -142,10 +146,10 @@ func (m model) footerHints() string {
 			hints = "type a ref · enter confirm · esc back"
 		}
 	case screenSession:
-		hints = "type to filter by title/ID · ↑/↓ move · enter send · esc clear/back · i manual ID when empty · q quit"
-		hints = "j/k move · enter send · i enter session ID for highlighted agent · esc back · q quit"
+		hints = "type to filter by title/ID · ↑/↓ move · enter review prompt · esc clear/back · i manual ID when empty · q quit"
+		hints = "j/k move · enter review prompt · i enter session ID for highlighted agent · esc back · q quit"
 	case screenSessionID:
-		hints = "type a session ID · enter send · esc back"
+		hints = "type a session ID · enter review prompt · esc back"
 	case screenSending:
 		hints = "please wait…"
 	case screenDone:
@@ -178,6 +182,24 @@ func (m model) confirmDiscardView() string {
 		dimStyle.Render("This cannot be undone."),
 		"",
 		dimStyle.Render("y confirm · enter/esc/n cancel")))
+	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
+}
+
+func (m model) confirmSendView() string {
+	agentName := "unknown"
+	if m.chosen != nil {
+		agentName = m.chosen.Name()
+	}
+	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left,
+		titleStyle.Render("Send these comments?"),
+		"",
+		dimStyle.Render(fmt.Sprintf("Agent: %s", agentName)),
+		dimStyle.Render(fmt.Sprintf("Session: %s", m.pending.sessionLabel)),
+		"",
+		dimStyle.Render("Prompt to send:"),
+		m.pending.prompt,
+		"",
+		dimStyle.Render("y/enter send · esc cancel")))
 	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
 }
 

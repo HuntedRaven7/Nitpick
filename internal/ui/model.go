@@ -32,6 +32,7 @@ const (
 	screenWorktree
 	screenFileAction
 	screenConfirmDiscard
+	screenConfirmSend
 )
 
 type choice struct {
@@ -66,6 +67,14 @@ type sendResultMsg struct {
 	harness string
 	session string
 	prompt  string
+}
+
+// pendingSend holds the exact delivery the reviewer must confirm. Nothing is
+// dispatched until the confirm key is pressed.
+type pendingSend struct {
+	sessionID    string
+	sessionLabel string
+	prompt       string
 }
 
 type sendStartedMsg struct {
@@ -128,6 +137,7 @@ type model struct {
 	status  string
 	loading bool
 	result  sendResultMsg
+	pending pendingSend
 
 	stream       *agent.Stream
 	streamOutput string
