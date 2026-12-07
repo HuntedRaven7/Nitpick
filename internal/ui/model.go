@@ -29,6 +29,8 @@ const (
 	screenSessionID
 	screenSending
 	screenDone
+	screenFileAction
+	screenConfirmDiscard
 )
 
 type choice struct {
@@ -45,6 +47,12 @@ func (c choice) FilterValue() string { return c.title + " " + c.desc }
 type diffLoadedMsg struct {
 	diff diffx.Diff
 	err  error
+}
+
+type fileActionDoneMsg struct {
+	action gitx.FileAction
+	path   string
+	err    error
 }
 
 type sessionsLoadedMsg struct {
@@ -107,6 +115,9 @@ type model struct {
 	sessionIDBuf  string
 	sessionFilter string
 
+	actionList  list.Model
+	pendingPath string
+
 	status  string
 	loading bool
 	result  sendResultMsg
@@ -149,6 +160,23 @@ func New(root, draftPath string, saved review.Review, dryRun bool, preset gitx.S
 	m.sessionList.SetShowStatusBar(false)
 	m.sessionList.SetFilteringEnabled(false)
 
+	actionItems := make([]list.Item, 0, len(gitx.FileActions))
+	for _, a := range gitx.FileActions {
+		desc := "Apply this change to the selected file"
+		switch a {
+		case gitx.StageFile:
+			desc = "Stage all changes in this file"
+		case gitx.UnstageFile:
+			desc = "Move staged changes back to the working tree"
+		case gitx.DiscardFile:
+			desc = "Destructive: restore the file from HEAD"
+		}
+		actionItems = append(actionItems, choice{title: a.Label(), desc: desc, id: string(a)})
+	}
+	m.actionList = list.New(actionItems, list.NewDefaultDelegate(), 60, len(actionItems)+2)
+	m.actionList.Title = "File actions"
+	m.actionList.SetShowStatusBar(false)
+
 	m.vp = viewport.New(viewport.WithWidth(60), viewport.WithHeight(20))
 	m.vp.LeftGutterFunc = viewport.NoGutter
 	m.editor = textarea.New()
@@ -180,6 +208,12 @@ func loadDiffCmd(root string, source gitx.Source, ref string) tea.Cmd {
 			return diffLoadedMsg{err: err}
 		}
 		return diffLoadedMsg{diff: diffx.Parse(raw)}
+	}
+}
+
+func fileActionCmd(root string, action gitx.FileAction, path string) tea.Cmd {
+	return func() tea.Msg {
+		return fileActionDoneMsg{action: action, path: path, err: action.Apply(root, path)}
 	}
 }
 

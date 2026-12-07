@@ -32,6 +32,83 @@ func (s Source) Label() string {
 	}
 }
 
+// FileAction changes the git state of a single file.
+type FileAction string
+
+const (
+	StageFile   FileAction = "stage"
+	UnstageFile FileAction = "unstage"
+	DiscardFile FileAction = "discard"
+)
+
+// FileActions are the menu entries, in display order.
+var FileActions = []FileAction{StageFile, UnstageFile, DiscardFile}
+
+func (a FileAction) Label() string {
+	switch a {
+	case StageFile:
+		return "Stage file"
+	case UnstageFile:
+		return "Unstage file"
+	case DiscardFile:
+		return "Discard all changes to file"
+	default:
+		return string(a)
+	}
+}
+
+// Verb is the past-tense label used in status messages.
+func (a FileAction) Verb() string {
+	switch a {
+	case StageFile:
+		return "staged"
+	case UnstageFile:
+		return "unstaged"
+	case DiscardFile:
+		return "discarded"
+	default:
+		return string(a)
+	}
+}
+
+// Apply runs the action on path in the repository rooted at root.
+func (a FileAction) Apply(root, path string) error {
+	switch a {
+	case StageFile:
+		return runQuiet(root, "add", "--", path)
+	case UnstageFile:
+		return runQuiet(root, "restore", "--staged", "--", path)
+	case DiscardFile:
+		return discard(root, path)
+	default:
+		return fmt.Errorf("unknown file action %q", a)
+	}
+}
+
+// discard returns the file to HEAD. A path unknown to git has no HEAD or index
+// entry, so it can only be removed from disk.
+func discard(root, path string) error {
+	if hasInHEAD(root, path) || hasInIndex(root, path) {
+		return runQuiet(root, "restore", "--source=HEAD", "--staged", "--worktree", "--", path)
+	}
+	return runQuiet(root, "clean", "-f", "--", path)
+}
+
+func hasInHEAD(root, path string) bool {
+	_, err := run(root, "cat-file", "-e", "HEAD:"+path)
+	return err == nil
+}
+
+func hasInIndex(root, path string) bool {
+	_, err := run(root, "ls-files", "--error-unmatch", "--", path)
+	return err == nil
+}
+
+func runQuiet(dir string, args ...string) error {
+	_, err := run(dir, args...)
+	return err
+}
+
 // RepoRoot returns the top-level directory of the repository containing dir.
 func RepoRoot(dir string) (string, error) {
 	out, err := run(dir, "rev-parse", "--show-toplevel")

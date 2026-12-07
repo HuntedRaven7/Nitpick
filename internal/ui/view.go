@@ -52,6 +52,10 @@ func (m *model) render() string {
 			body = m.reviewView()
 		case screenSession:
 			body = m.pickerView(m.sessionList.View())
+		case screenFileAction:
+			body = m.pickerView(m.actionList.View())
+		case screenConfirmDiscard:
+			body = m.confirmDiscardView()
 		case screenSessionID:
 			body = m.sessionIDView()
 		case screenSending:
@@ -102,10 +106,14 @@ func (m model) footerView() string {
 	switch m.screen {
 	case screenReview:
 		if m.fileView {
-			hints = "j/k file lines · enter open file · esc back to diff · n/p files · c comment · e edit · d delete · s send · q quit"
+			hints = "j/k file lines · enter open file · esc back to diff · n/p files · c comment · e edit · d delete · a actions · s send · q quit"
 		} else {
-			hints = "j/k diff lines · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · c comment · e edit · d delete · s send · q quit"
+			hints = "j/k diff lines · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · c comment · e edit · d delete · a actions · s send · q quit"
 		}
+	case screenFileAction:
+		hints = "j/k move · enter run action · esc back · q quit"
+	case screenConfirmDiscard:
+		hints = "y confirm discard · enter/esc/n cancel"
 	case screenRef:
 		hints = "type a ref · enter confirm · esc back"
 	case screenSession:
@@ -131,6 +139,16 @@ func (m model) footerView() string {
 
 func (m model) pickerView(content string) string {
 	box := paneStyle.Render(content)
+	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
+}
+
+func (m model) confirmDiscardView() string {
+	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left,
+		errorStyle.Render(fmt.Sprintf("Discard changes to %s?", m.pendingPath)),
+		"",
+		dimStyle.Render("This cannot be undone."),
+		"",
+		dimStyle.Render("y confirm · enter/esc/n cancel")))
 	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
 }
 

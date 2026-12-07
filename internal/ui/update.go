@@ -42,6 +42,17 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.status = fmt.Sprintf("reviewing %d changed file(s)", len(m.diff.Files))
 		return m, nil
 
+	case fileActionDoneMsg:
+		m.loading = false
+		m.screen = screenReview
+		if msg.err != nil {
+			m.status = fmt.Sprintf("%s failed: %v", msg.action.Label(), msg.err)
+			return m, nil
+		}
+		m.status = fmt.Sprintf("%s %s", msg.action.Verb(), msg.path)
+		m.loading = true
+		return m, loadDiffCmd(m.repoRoot, m.source, m.refBuf)
+
 	case sessionsLoadedMsg:
 		if msg.err != nil {
 			m.status = msg.err.Error()
@@ -131,6 +142,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateReview(msg, key)
 		case screenSession:
 			return m.updateSession(msg, key)
+		case screenFileAction:
+			return m.updateFileAction(msg, key)
+		case screenConfirmDiscard:
+			return m.updateConfirmDiscard(key)
 		case screenSessionID:
 			return m.updateSessionID(key)
 		case screenDone:
@@ -268,6 +283,8 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 	case "d":
 		m.deleteAtCursor()
 		return m, nil
+	case "a":
+		return m.openActionMenu()
 	case "s":
 		return m, m.beginSend()
 	}
@@ -286,6 +303,59 @@ func (m *model) sessionHarness() agent.Harness {
 		}
 	}
 	return m.chosen
+}
+
+func (m *model) openActionMenu() (tea.Model, tea.Cmd) {
+	f, ok := m.currentFile()
+	if !ok {
+		m.status = "no file selected"
+		return m, nil
+	}
+	m.pendingPath = f.Path
+	m.actionList.Title = "Action for " + f.Path
+	m.actionList.Select(0)
+	m.screen = screenFileAction
+	m.status = "choose an action for " + f.Path
+	return m, nil
+}
+
+func (m *model) updateFileAction(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cmd) {
+	if key == "esc" {
+		m.screen = screenReview
+		return m, nil
+	}
+	var cmd tea.Cmd
+	m.actionList, cmd = m.actionList.Update(msg)
+	if key != "enter" {
+		return m, cmd
+	}
+	item, ok := m.actionList.SelectedItem().(choice)
+	if !ok {
+		return m, cmd
+	}
+	action := gitx.FileAction(item.id)
+	if action == gitx.DiscardFile {
+		m.screen = screenConfirmDiscard
+		m.status = fmt.Sprintf("discard %s? this cannot be undone", m.pendingPath)
+		return m, nil
+	}
+	m.loading = true
+	m.status = fmt.Sprintf("%s %s…", action.Verb(), m.pendingPath)
+	return m, fileActionCmd(m.repoRoot, action, m.pendingPath)
+}
+
+// updateConfirmDiscard requires an explicit y. Enter, esc and n all cancel.
+func (m *model) updateConfirmDiscard(key string) (tea.Model, tea.Cmd) {
+	if key == "y" {
+		m.loading = true
+		m.status = fmt.Sprintf("discarding %s…", m.pendingPath)
+		return m, fileActionCmd(m.repoRoot, gitx.DiscardFile, m.pendingPath)
+	}
+	if key == "esc" || key == "n" || key == "enter" {
+		m.screen = screenReview
+		m.status = "discard cancelled"
+	}
+	return m, nil
 }
 
 func (m *model) updateSession(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cmd) {
