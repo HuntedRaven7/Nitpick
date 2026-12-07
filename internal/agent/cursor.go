@@ -1,0 +1,120 @@
+package agent
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Cursor discovers sessions in Cursor's local transcript store and delivers
+// through `cursor-agent -p --resume`.
+type Cursor struct{}
+
+func (Cursor) ID() string   { return "cursor" }
+func (Cursor) Name() string { return "cursor" }
+func (Cursor) Icon() string { return icon("cursor", baseIconCursor) }
+func (Cursor) Detect() bool { return onPath("cursor-agent") }
+
+func cursorProjectsDir() string {
+	return envDir("NITPICK_CURSOR_PROJECTS_DIR", "/.cursor/projects")
+}
+
+func (Cursor) ListSessions(repoRoot string) ([]Session, error) {
+	return cursorSessionsIn(cursorProjectsDir(), repoRoot)
+}
+
+// cursorSessionsIn reads transcripts below base and keeps workspaces matching
+// repoRoot. Cursor stores them at
+// $CURSOR_CONFIG_DIR/projects/<workspace>/agent-transcripts/<id>/<id>.jsonl.
+func cursorSessionsIn(base, repoRoot string) ([]Session, error) {
+	entries, err := os.ReadDir(base)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	want := cursorRepoKey(repoRoot)
+	var sessions []Session
+	for _, entry := range entries {
+		if !entry.IsDir() || cursorRepoKey(entry.Name()) != want {
+			continue
+		}
+		transcripts := filepath.Join(base, entry.Name(), "agent-transcripts")
+		_ = filepath.WalkDir(transcripts, func(path string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() || filepath.Ext(path) != ".jsonl" {
+				return nil
+			}
+			records := jsonlHead(path, 60)
+			if len(records) == 0 {
+				return nil
+			}
+			id := strings.TrimSuffix(filepath.Base(path), ".jsonl")
+			title := id
+			for _, rec := range records {
+				if str(rec, "role") != "user" {
+					continue
+				}
+				text := contentText(mapAt(rec, "message")["content"])
+				if i := strings.Index(text, "<user_query>"); i >= 0 {
+					text = text[i+len("<user_query>"):]
+					if j := strings.Index(text, "</user_query>"); j >= 0 {
+						text = text[:j]
+					}
+				}
+				if text = shortTitle(text, 64); text != "" {
+					title = text
+				}
+				break
+			}
+			sessions = append(sessions, Session{
+				ID:        id,
+				Title:     title,
+				Directory: repoRoot,
+				UpdatedAt: fileTime(path),
+			})
+			return nil
+		})
+	}
+	sortSessions(sessions)
+	return sessions, nil
+}
+
+// cursorRepoKey applies Cursor's workspace-name encoding: lowercase letters
+// and digits joined by single dashes, with a dropped leading separator.
+func cursorRepoKey(path string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(path) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+			dash = false
+			continue
+		}
+		if !dash && b.Len() > 0 {
+			b.WriteByte('-')
+			dash = true
+		}
+	}
+	return strings.TrimSuffix(b.String(), "-")
+}
+
+func cursorArgs(sessionID, prompt string) []string {
+	args := []string{"cursor-agent", "-p"}
+	if sessionID != "" {
+		args = append(args, "--resume", sessionID)
+	}
+	args = append(args, prompt)
+	return args
+}
+
+func (Cursor) Send(ctx context.Context, repoRoot, sessionID, prompt string) error {
+	_, err := runHarness(ctx, repoRoot, cursorArgs(sessionID, prompt)...)
+	return err
+}
+
+func (Cursor) SendStream(ctx context.Context, repoRoot, sessionID, prompt string) (*Stream, error) {
+	return runHarnessStream(ctx, repoRoot, cursorArgs(sessionID, prompt)...)
+}
