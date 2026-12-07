@@ -28,27 +28,49 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case diffLoadedMsg:
 		m.loading = false
+		if msg.watch && (!m.watch || msg.seq != m.watchSeq) {
+			return m, nil
+		}
+		var next tea.Cmd
+		if msg.watch && m.watch {
+			next = m.watchTickCmd(msg.seq)
+		}
 		if msg.err != nil {
 			m.loadErr = msg.err
 			m.status = msg.err.Error()
-			return m, nil
+			return m, next
+		}
+		if msg.watch && msg.raw == m.diffRaw {
+			return m, next // same diff: keep cursor, offsets and status untouched
+		}
+		var anchor diffAnchor
+		if msg.watch {
+			anchor = m.diffAnchor()
 		}
 		m.diff = msg.diff
+		m.diffRaw = msg.raw
 		m.loadErr = nil
-		m.fileIdx = 0
-		if files := m.visibleFiles(); len(files) > 0 {
-			m.fileIdx = files[0]
+		if msg.watch {
+			m.restoreDiffAnchor(anchor)
+			m.refreshView()
+		} else {
+			m.resetFilePosition()
+			m.fileOffset = 0
+			m.commentOffset = 0
+			m.fileView = false
+			m.fileLines = nil
+			m.fileLineIdx = 0
+			m.screen = screenReview
+			m.setDiffContent()
 		}
-		m.fileOffset = 0
-		m.commentOffset = 0
-		m.lineIdx = m.firstInterestingLine()
-		m.fileView = false
-		m.fileLines = nil
-		m.fileLineIdx = 0
-		m.screen = screenReview
-		m.setDiffContent()
 		m.status = fmt.Sprintf("reviewing %d changed file(s)", len(m.diff.Files))
-		return m, nil
+		return m, next
+
+	case watchTickMsg:
+		if !m.watch || msg.seq != m.watchSeq {
+			return m, nil
+		}
+		return m, loadWatchDiffCmd(m.repoRoot, m.source, m.refBuf, msg.seq)
 
 	case fileActionDoneMsg:
 		m.loading = false
@@ -356,7 +378,7 @@ func keyText(key string) string {
 // until a file filter is active, the way j/k/q do in the session picker.
 func reviewCommandKey(text string) bool {
 	switch text {
-	case "j", "k", "J", "K", "g", "G", "n", "p", "c", "e", "r", "v", "V", "d", "a", "s", "N", "D", "w", "P":
+	case "j", "k", "J", "K", "g", "G", "n", "p", "c", "e", "r", "v", "V", "d", "a", "s", "t", "N", "D", "w", "P":
 		return true
 	}
 	return false
@@ -428,6 +450,15 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 			m.status = map[bool]string{true: "word-level diff", false: "line-based diff"}[m.wordDiff]
 			m.refreshView()
 		}
+		return m, nil
+	case "t":
+		m.watch = !m.watch
+		m.watchSeq++
+		if m.watch {
+			m.status = "watch on · polling for changes"
+			return m, m.watchTickCmd(m.watchSeq)
+		}
+		m.status = "watch off"
 		return m, nil
 	case "ctrl+d":
 		m.moveLine(max(1, m.vp.VisibleLineCount()/2))
@@ -821,6 +852,65 @@ func (m *model) currentLines() []diffx.DiffLine {
 		lines = append(lines, h.Lines...)
 	}
 	return lines
+}
+
+// resetFilePosition selects the first visible file and its first added line.
+func (m *model) resetFilePosition() {
+	m.fileIdx = 0
+	if files := m.visibleFiles(); len(files) > 0 {
+		m.fileIdx = files[0]
+	}
+	m.lineIdx = m.firstInterestingLine()
+}
+
+// diffAnchor identifies the reviewer's spot across a diff reload. Content is
+// compared along with line numbers so a shifted line cannot steal the cursor.
+type diffAnchor struct {
+	path  string
+	line  diffx.DiffLine
+	valid bool
+}
+
+func (m *model) diffAnchor() diffAnchor {
+	f, ok := m.currentFile()
+	if !ok {
+		return diffAnchor{}
+	}
+	lines := m.currentLines()
+	if m.lineIdx < 0 || m.lineIdx >= len(lines) {
+		return diffAnchor{}
+	}
+	return diffAnchor{path: f.Path, line: lines[m.lineIdx], valid: true}
+}
+
+// restoreDiffAnchor keeps the same file and cursor line when they still exist
+// after a reload. Missing files fall back to the first visible file, and
+// missing lines to the first added line.
+func (m *model) restoreDiffAnchor(a diffAnchor) {
+	if !a.valid {
+		m.resetFilePosition()
+		return
+	}
+	found := false
+	for i := range m.diff.Files {
+		if m.diff.Files[i].Path == a.path {
+			m.fileIdx = i
+			found = true
+			break
+		}
+	}
+	if !found {
+		m.resetFilePosition()
+		return
+	}
+	for i, l := range m.currentLines() {
+		if l.OldNo == a.line.OldNo && l.NewNo == a.line.NewNo &&
+			l.Kind == a.line.Kind && l.Content == a.line.Content {
+			m.lineIdx = i
+			return
+		}
+	}
+	m.lineIdx = m.firstInterestingLine()
 }
 
 func (m *model) firstInterestingLine() int {

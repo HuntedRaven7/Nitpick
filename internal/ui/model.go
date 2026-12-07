@@ -7,6 +7,7 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/list"
 	"charm.land/bubbles/v2/textarea"
@@ -50,10 +51,19 @@ func (c choice) Title() string       { return c.title }
 func (c choice) Description() string { return c.desc }
 func (c choice) FilterValue() string { return c.title + " " + c.desc }
 
+// defaultWatchInterval is the poll cadence while watch mode is on. Ticks are
+// armed by Update commands, never by a goroutine writing into the model.
+const defaultWatchInterval = 750 * time.Millisecond
+
 type diffLoadedMsg struct {
-	diff diffx.Diff
-	err  error
+	diff  diffx.Diff
+	raw   string
+	err   error
+	watch bool
+	seq   int
 }
+
+type watchTickMsg struct{ seq int }
 
 type fileActionDoneMsg struct {
 	action gitx.FileAction
@@ -114,7 +124,14 @@ type model struct {
 	refBuf     string
 	source     gitx.Source
 	diff       diffx.Diff
+	diffRaw    string
 	loadErr    error
+
+	// Watch mode polls the working tree through Bubble Tea commands. seq
+	// invalidates ticks from a previous toggle so only one chain stays live.
+	watch         bool
+	watchSeq      int
+	watchInterval time.Duration
 
 	review     review.Review
 	fileIdx    int
@@ -177,13 +194,14 @@ type model struct {
 // New builds the root model. A pre-set source skips the startup picker.
 func New(root, draftPath string, saved review.Review, dryRun bool, preset gitx.Source, ref string) *model {
 	m := &model{
-		repoRoot:  root,
-		draftPath: draftPath,
-		repoName:  filepath.Base(root),
-		dryRun:    dryRun,
-		source:    preset,
-		review:    saved,
-		refBuf:    ref,
+		repoRoot:      root,
+		draftPath:     draftPath,
+		repoName:      filepath.Base(root),
+		dryRun:        dryRun,
+		source:        preset,
+		review:        saved,
+		refBuf:        ref,
+		watchInterval: defaultWatchInterval,
 	}
 
 	sourceItems := make([]list.Item, 0, len(gitx.Sources))
@@ -276,13 +294,31 @@ func (m *model) Init() tea.Cmd {
 }
 
 func loadDiffCmd(root string, source gitx.Source, ref string) tea.Cmd {
+	return loadDiff(root, source, ref, false, 0)
+}
+
+// loadWatchDiffCmd fetches a diff for one polling cycle. seq is carried on
+// every message so a load started before the user toggled watch off is ignored.
+func loadWatchDiffCmd(root string, source gitx.Source, ref string, seq int) tea.Cmd {
+	return loadDiff(root, source, ref, true, seq)
+}
+
+func loadDiff(root string, source gitx.Source, ref string, watch bool, seq int) tea.Cmd {
 	return func() tea.Msg {
 		raw, err := gitx.Diff(root, source, ref)
 		if err != nil {
-			return diffLoadedMsg{err: err}
+			return diffLoadedMsg{err: err, watch: watch, seq: seq}
 		}
-		return diffLoadedMsg{diff: diffx.Parse(raw)}
+		return diffLoadedMsg{diff: diffx.Parse(raw), raw: raw, watch: watch, seq: seq}
 	}
+}
+
+// watchTickCmd arms one poll. Each completed load arms the next one, so
+// turning watch off leaves no in-flight chain behind.
+func (m *model) watchTickCmd(seq int) tea.Cmd {
+	return tea.Tick(m.watchInterval, func(time.Time) tea.Msg {
+		return watchTickMsg{seq: seq}
+	})
 }
 
 func fileActionCmd(root string, action gitx.FileAction, path string) tea.Cmd {
