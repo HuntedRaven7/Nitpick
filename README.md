@@ -98,6 +98,16 @@ Use `--dry-run` to build the prompt and preview it without contacting an agent:
 
 Nitpick saves comments to `.nitpick/review.json` as you add and delete them and loads that file on the next run. The `.gitignore` in this repo ignores `.nitpick/`.
 
+## Git worktrees
+
+Run Nitpick from the main checkout or any linked worktree. When a repository has
+more than one worktree, Nitpick lists them at startup; pick one before choosing
+the diff source. The draft moves with the worktree unless `--review` was given.
+
+Sessions count as belonging to the project when they were started in the main
+checkout, any linked worktree, or a subdirectory of either. You can review a
+worktree and still send comments to the session you were using elsewhere.
+
 ## Icons and settings
 
 The agent names use these Nerd Font v3 glyphs:

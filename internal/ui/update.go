@@ -134,6 +134,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		switch m.screen {
+		case screenWorktree:
+			return m.updateWorktree(msg, key)
 		case screenSource:
 			return m.updateSource(msg, key)
 		case screenRef:
@@ -157,6 +159,38 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	return m, nil
+}
+
+func (m *model) updateWorktree(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cmd) {
+	if key == "enter" {
+		item, ok := m.worktreeList.SelectedItem().(choice)
+		if !ok || item.id == "" {
+			return m, nil
+		}
+		root := item.id
+		m.repoRoot = root
+		m.repoName = filepath.Base(root)
+		if m.initialRoot != "" && m.draftPath == DefaultDraftPath(m.initialRoot) {
+			m.draftPath = DefaultDraftPath(root)
+			saved, err := review.Load(m.draftPath)
+			if err != nil {
+				m.status = err.Error()
+			} else {
+				m.review = saved
+			}
+		}
+		if m.source != "" {
+			m.screen = screenReview
+			m.loading = true
+			m.status = "loading diff…"
+			return m, loadDiffCmd(root, m.source, m.refBuf)
+		}
+		m.screen = screenSource
+		return m, nil
+	}
+	var cmd tea.Cmd
+	m.worktreeList, cmd = m.worktreeList.Update(msg)
+	return m, cmd
 }
 
 func (m *model) updateSource(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cmd) {

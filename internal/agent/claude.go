@@ -33,6 +33,7 @@ func claudeSessionsIn(base, repoRoot string) ([]Session, error) {
 		return nil, err
 	}
 	var sessions []Session
+	match := repoMatcher(repoRoot)
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
@@ -55,7 +56,7 @@ func claudeSessionsIn(base, repoRoot string) ([]Session, error) {
 					cwd = str(rec, "cwd")
 				}
 			}
-			if !sameRepo(cwd, repoRoot) {
+			if !match(cwd) {
 				return nil
 			}
 			title := summary
