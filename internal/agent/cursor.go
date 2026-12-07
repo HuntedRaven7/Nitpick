@@ -101,11 +101,20 @@ func cursorRepoKey(path string) string {
 	return strings.TrimSuffix(b.String(), "-")
 }
 
-func (Cursor) Send(ctx context.Context, repoRoot, sessionID, prompt string) error {
+func cursorArgs(sessionID, prompt string) []string {
 	args := []string{"cursor-agent", "-p"}
 	if sessionID != "" {
 		args = append(args, "--resume", sessionID)
 	}
-	_, err := runHarness(ctx, repoRoot, append(args, prompt)...)
+	args = append(args, prompt)
+	return args
+}
+
+func (Cursor) Send(ctx context.Context, repoRoot, sessionID, prompt string) error {
+	_, err := runHarness(ctx, repoRoot, cursorArgs(sessionID, prompt)...)
 	return err
+}
+
+func (Cursor) SendStream(ctx context.Context, repoRoot, sessionID, prompt string) (*Stream, error) {
+	return runHarnessStream(ctx, repoRoot, cursorArgs(sessionID, prompt)...)
 }

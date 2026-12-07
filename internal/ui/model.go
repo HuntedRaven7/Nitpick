@@ -4,6 +4,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"io"
 	"path/filepath"
 	"strings"
 
@@ -58,6 +59,15 @@ type sendResultMsg struct {
 	prompt  string
 }
 
+type sendStartedMsg struct {
+	stream *agent.Stream
+	err    error
+}
+
+type streamLineMsg struct{ line string }
+
+type streamDoneMsg struct{ err error }
+
 type model struct {
 	repoRoot  string
 	draftPath string
@@ -101,6 +111,9 @@ type model struct {
 	status  string
 	loading bool
 	result  sendResultMsg
+
+	stream       *agent.Stream
+	streamOutput string
 }
 
 // New builds the root model. A pre-set source skips the startup picker.
@@ -201,10 +214,28 @@ func loadSessionsCmd(h agent.Harness, root string) tea.Cmd {
 	}
 }
 
-func sendCmd(h agent.Harness, root, sessionID, prompt string) tea.Cmd {
+// startSendCmd begins a delivery and hands its live output to the UI. The
+// process is uncancellable by the model, matching the previous headless send.
+func startSendCmd(h agent.Harness, root, sessionID, prompt string) tea.Cmd {
 	return func() tea.Msg {
-		err := h.Send(context.Background(), root, sessionID, prompt)
-		return sendResultMsg{err: err, harness: h.Name(), session: sessionTitle(sessionID), prompt: prompt}
+		stream, err := h.SendStream(context.Background(), root, sessionID, prompt)
+		return sendStartedMsg{stream: stream, err: err}
+	}
+}
+
+// readLineCmd reads one line in a command so the terminal keeps rendering
+// while a slow agent is still working.
+func readLineCmd(s *agent.Stream) tea.Cmd {
+	return func() tea.Msg {
+		line, err := s.ReadLine()
+		if err == io.EOF {
+			return streamDoneMsg{err: s.Close()}
+		}
+		if err != nil {
+			_ = s.Close()
+			return streamDoneMsg{err: err}
+		}
+		return streamLineMsg{line: line}
 	}
 }
 

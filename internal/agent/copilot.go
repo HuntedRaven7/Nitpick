@@ -110,11 +110,19 @@ func copilotWorkspace(path string) map[string]string {
 	return meta
 }
 
-func (Copilot) Send(ctx context.Context, repoRoot, sessionID, prompt string) error {
+func copilotArgs(sessionID, prompt string) []string {
 	args := []string{"copilot", "-p", prompt}
 	if sessionID != "" {
 		args = append(args, "--resume="+sessionID)
 	}
-	_, err := runHarness(ctx, repoRoot, args...)
+	return args
+}
+
+func (Copilot) Send(ctx context.Context, repoRoot, sessionID, prompt string) error {
+	_, err := runHarness(ctx, repoRoot, copilotArgs(sessionID, prompt)...)
 	return err
+}
+
+func (Copilot) SendStream(ctx context.Context, repoRoot, sessionID, prompt string) (*Stream, error) {
+	return runHarnessStream(ctx, repoRoot, copilotArgs(sessionID, prompt)...)
 }

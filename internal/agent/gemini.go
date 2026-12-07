@@ -164,7 +164,7 @@ func geminiFirstUserText(records []map[string]any) string {
 	return ""
 }
 
-func (Gemini) Send(ctx context.Context, repoRoot, sessionID, prompt string) error {
+func geminiArgs(sessionID, prompt string) []string {
 	mode := os.Getenv("NITPICK_GEMINI_APPROVAL_MODE")
 	if mode == "" {
 		mode = "auto_edit"
@@ -174,6 +174,14 @@ func (Gemini) Send(ctx context.Context, repoRoot, sessionID, prompt string) erro
 		args = append(args, "--resume", sessionID)
 	}
 	args = append(args, prompt)
-	_, err := runHarness(ctx, repoRoot, args...)
+	return args
+}
+
+func (Gemini) Send(ctx context.Context, repoRoot, sessionID, prompt string) error {
+	_, err := runHarness(ctx, repoRoot, geminiArgs(sessionID, prompt)...)
 	return err
+}
+
+func (Gemini) SendStream(ctx context.Context, repoRoot, sessionID, prompt string) (*Stream, error) {
+	return runHarnessStream(ctx, repoRoot, geminiArgs(sessionID, prompt)...)
 }
