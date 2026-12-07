@@ -53,6 +53,7 @@ homebrew_casks:
       - nitpick
     binaries:
       - nitpick
+    skip_upload: true
     directory: Casks
     homepage: https://github.com/HuntedRaven7/Nitpick
     description: Terminal review tool for agent-written diffs
