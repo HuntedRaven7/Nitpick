@@ -108,6 +108,7 @@ type model struct {
 	editLine    int
 	editContent string
 	editID      string
+	replyID     string
 
 	chosen        agent.Harness
 	sessionList   list.Model
