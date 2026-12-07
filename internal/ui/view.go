@@ -310,19 +310,31 @@ func (m *model) setDiffContent() {
 	m.ensureVisible()
 }
 
+func styleText(s string, selected bool) string {
+	if selected {
+		return selectedStyle.Render(s)
+	}
+	return dimStyle.Render(s)
+}
+
 func (m *model) setFileContent() {
 	f, ok := m.currentFile()
 	rendered := []string{dimStyle.Render("File could not be opened.")}
 	if ok && len(m.fileLines) > 0 {
 		rendered = make([]string, 0, len(m.fileLines))
+		lexer := fileLexer(f.Path)
+		tokens := tokenizeFile(lexer, m.fileLines)
 		for i, content := range m.fileLines {
 			no := i + 1
-			body := fmt.Sprintf("    %4d │ %s", no, truncate(content, max(12, m.width/3)))
-			if i == m.fileLineIdx {
-				body = selectedStyle.Render(body)
+			selected := i == m.fileLineIdx
+			gutter := styleText(fmt.Sprintf("    %4d │ ", no), selected)
+			body := content
+			if tokens == nil {
+				body = styleText(content, selected)
 			} else {
-				body = dimStyle.Render(body)
+				body = highlightContent(tokens[i], selected)
 			}
+			body = gutter + ansi.Truncate(body, max(12, m.width/3), "…")
 			if count := len(m.review.At(f.Path, no)); count > 0 {
 				body += " " + commentStyle.Render(fmt.Sprintf("●%d", count))
 			}
