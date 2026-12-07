@@ -246,8 +246,13 @@ func TestSessionFilterEscapeClears(t *testing.T) {
 	if m.screen != screenSession {
 		t.Fatalf("screen = %v, want session picker after clearing filter", m.screen)
 	}
-	if got := visibleSessionTitles(m); !reflect.DeepEqual(got, []string{"＋ New session", "fix auth bug", "add docs"}) {
-		t.Fatalf("visible = %v, want all sessions restored", got)
+	want := make([]string, 0, len(agent.Detected())+2)
+	for range agent.Detected() {
+		want = append(want, "＋ New session")
+	}
+	want = append(want, "fix auth bug", "add docs")
+	if got := visibleSessionTitles(m); !reflect.DeepEqual(got, want) {
+		t.Fatalf("visible = %v, want %v", got, want)
 	}
 
 	m = send(m, tea.KeyPressMsg{Code: tea.KeyEscape})
