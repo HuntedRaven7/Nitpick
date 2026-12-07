@@ -141,6 +141,10 @@ func (m model) footerHints() string {
 	case screenWorktree:
 		hints = "j/k worktrees · enter review selected · q quit"
 	case screenReview:
+		publishHint := ""
+		if m.source == gitx.PR {
+			publishHint = " · P publish"
+		}
 		if m.editing {
 			if m.templateOpen {
 				hints = "j/k choose template · enter insert · esc back to editor"
@@ -148,9 +152,9 @@ func (m model) footerHints() string {
 				hints = "type comment · ctrl+t templates · ctrl+s submit · esc cancel"
 			}
 		} else if m.fileView {
-			hints = "j/k file lines · J/K or wheel scroll comments · enter open file · esc back to diff · n/p files · type / + path to filter · esc clear · N next unresolved · c comment · r reply · v resolve · V resolve all · e edit · d delete · a actions · D drafts · s send · q quit"
+			hints = "j/k file lines · J/K or wheel scroll comments · enter open file · esc back to diff · n/p files · type / + path to filter · esc clear · N next unresolved · c comment · r reply · v resolve · V resolve all · e edit · d delete · a actions · D drafts · s send" + publishHint + " · q quit"
 		} else {
-			hints = "j/k diff lines · w word diff · J/K or wheel scroll comments · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · type / + path to filter · esc clear · N next unresolved · c comment · r reply · v resolve · V resolve all · e edit · d delete · a actions · D drafts · s send · q quit"
+			hints = "j/k diff lines · w word diff · J/K or wheel scroll comments · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · type / + path to filter · esc clear · N next unresolved · c comment · r reply · v resolve · V resolve all · e edit · d delete · a actions · D drafts · s send" + publishHint + " · q quit"
 		}
 	case screenFileAction:
 		hints = "j/k move · enter run action · esc back · q quit"
@@ -185,7 +189,7 @@ func (m model) footerHints() string {
 
 func (m model) footerView() string {
 	status := dimStyle.Render(m.status)
-	if m.loadErr != nil || (m.screen == screenDone && m.result.err != nil) {
+	if m.loadErr != nil || m.publishErr != nil || (m.screen == screenDone && m.result.err != nil) {
 		status = errorStyle.Render(m.status)
 	}
 	return lipgloss.NewStyle().Width(m.width).Render(
@@ -518,10 +522,15 @@ func (m model) doneView() string {
 	headline := accentStyle.Render("Comments sent")
 	if m.result.err != nil {
 		headline = errorStyle.Render("Delivery failed: " + m.result.err.Error())
+	} else if m.publishMode {
+		headline = accentStyle.Render("Dry run — nothing was published")
 	} else if m.dryRun {
 		headline = accentStyle.Render("Dry run — nothing was sent")
 	}
 	meta := dimStyle.Render(fmt.Sprintf("agent: %s   target: %s", m.result.harness, m.result.session))
+	if m.publishMode {
+		meta = dimStyle.Render("target: " + m.result.session)
+	}
 	prompt := m.result.prompt
 	lines := strings.Split(prompt, "\n")
 	if len(lines) > 18 {

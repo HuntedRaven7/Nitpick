@@ -134,6 +134,21 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.clampCommentOffset()
 		return m, nil
 
+	case publishResultMsg:
+		m.loading = false
+		if msg.err != nil {
+			m.publishErr = msg.err
+			m.status = msg.err.Error()
+			return m, nil
+		}
+		m.publishErr = nil
+		label := strings.TrimSpace(msg.selector)
+		if label == "" {
+			label = "current branch"
+		}
+		m.status = fmt.Sprintf("published %d comment(s) to PR %s", msg.count, label)
+		return m, nil
+
 	case tea.KeyPressMsg:
 		// Keystroke keeps modifiers (String() drops them in v2).
 		key := msg.Keystroke()
@@ -235,6 +250,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case screenDone:
 			if key == "esc" || key == "enter" {
 				m.screen = screenReview
+				m.publishMode = false
 				return m, nil
 			}
 		}
@@ -340,7 +356,7 @@ func keyText(key string) string {
 // until a file filter is active, the way j/k/q do in the session picker.
 func reviewCommandKey(text string) bool {
 	switch text {
-	case "j", "k", "J", "K", "g", "G", "n", "p", "c", "e", "r", "v", "V", "d", "a", "s", "N", "D", "w":
+	case "j", "k", "J", "K", "g", "G", "n", "p", "c", "e", "r", "v", "V", "d", "a", "s", "N", "D", "w", "P":
 		return true
 	}
 	return false
@@ -463,6 +479,8 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 		return m.openActionMenu()
 	case "s":
 		return m, m.beginSend()
+	case "P", "shift+p":
+		return m, m.beginPublish()
 	}
 	var cmd tea.Cmd
 	m.vp, cmd = m.vp.Update(msg)
@@ -1351,6 +1369,46 @@ func (m *model) beginSend() tea.Cmd {
 	m.screen = screenSession
 	m.status = "loading sessions…"
 	return loadAllSessionsCmd(m.repoRoot)
+}
+
+// beginPublish posts unresolved threads to the current PR. The local draft is
+// never changed: publishing only copies it to GitHub.
+func (m *model) beginPublish() tea.Cmd {
+	if m.source != gitx.PR {
+		m.status = "publishing is only available for PR reviews"
+		return nil
+	}
+	threads := review.Unresolved(m.review)
+	if len(threads) == 0 {
+		m.status = "no unresolved comments to publish (c to add, v to reopen)"
+		return nil
+	}
+	comments := make([]gitx.InlineComment, 0, len(threads))
+	for _, c := range threads {
+		comments = append(comments, gitx.InlineComment{Path: c.File, Line: c.Line, Body: review.ThreadBody(c)})
+	}
+	selector := strings.TrimSpace(m.refBuf)
+	label := selector
+	if label == "" {
+		label = "current branch"
+	}
+	if m.dryRun {
+		plan, err := gitx.PublishPlan(m.repoRoot, selector, comments)
+		if err != nil {
+			m.publishErr = err
+			m.status = err.Error()
+			return nil
+		}
+		m.result = sendResultMsg{harness: "dry run", session: "PR " + label, prompt: plan.Input}
+		m.publishMode = true
+		m.screen = screenDone
+		m.status = "dry run — nothing was published"
+		return nil
+	}
+	m.loading = true
+	m.publishErr = nil
+	m.status = fmt.Sprintf("publishing %d comment(s) to PR %s…", len(comments), label)
+	return publishCmd(m.repoRoot, selector, comments)
 }
 
 func (m *model) buildSessionItems() {

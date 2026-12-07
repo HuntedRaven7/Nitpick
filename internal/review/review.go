@@ -209,6 +209,17 @@ func Format(r Review, d diffx.Diff, repoName string) string {
 	return b.String()
 }
 
+// ThreadBody renders one thread for publishing: the reviewer's comment and
+// its replies. GitHub anchors the comment to the file and line separately.
+func ThreadBody(c Comment) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s", strings.TrimSpace(c.Body))
+	for _, reply := range c.Replies {
+		fmt.Fprintf(&b, "\n\nReply: %s", strings.TrimSpace(reply.Body))
+	}
+	return b.String()
+}
+
 func newID() string {
 	b := make([]byte, 4)
 	if _, err := rand.Read(b); err != nil {

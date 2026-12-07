@@ -46,6 +46,7 @@ The review screen has three panes: files on the left, the diff in the middle, an
 | `e` | Edit the comment on the current line |
 | `d` | Delete the comment on the current line |
 | `s` | Send comments to an agent session |
+| `P` | Publish unresolved threads to the PR (PR source only) |
 | `enter` | Open the full file for the selected file; submit a comment |
 | `ctrl+t` | Insert a saved comment template (in the editor) |
 | `esc` | Leave file view, close the template picker, or cancel a comment |
@@ -92,6 +93,12 @@ Use `--dry-run` to build the prompt and preview it without contacting an agent:
 ```
 ./nitpick --dry-run
 ```
+
+## Publish to a pull request
+
+When the review source is a PR (`--pr` or `--source=pr`), press `P` to post the unresolved threads as one GitHub review with inline comments on their lines. The command needs an authenticated `gh` and uses the same PR number or URL that loaded the diff. Local drafts stay authoritative: publishing copies them to GitHub and never rewrites `.nitpick/review.json`. Failures show in the status line.
+
+GitHub only accepts inline comments on lines that appear in the PR diff. A thread on a line outside the diff makes the whole review request fail with the API error in the status line; resolve or edit that thread, then publish again. `--dry-run` previews the request without posting it.
 
 ## Flags
 
