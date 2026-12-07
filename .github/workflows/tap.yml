@@ -1,0 +1,34 @@
+name: Tap smoke
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tap:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Fetch tap cask
+        run: |
+          set -euo pipefail
+          gh api repos/HuntedRaven7/homebrew-nitpick/contents/Casks/nitpick.rb \
+            --jq .content | base64 -d > "$RUNNER_TEMP/nitpick.rb"
+          test -s "$RUNNER_TEMP/nitpick.rb"
+      - name: Fetch release checksums
+        run: |
+          gh release download --repo HuntedRaven7/Nitpick \
+            --pattern checksums.txt --dir "$RUNNER_TEMP/tap-smoke" --clobber
+          test -s "$RUNNER_TEMP/tap-smoke/checksums.txt"
+      - name: Compare cask with release checksums
+        run: go run ./cmd/tapcheck "$RUNNER_TEMP/nitpick.rb" "$RUNNER_TEMP/tap-smoke/checksums.txt"
