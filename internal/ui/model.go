@@ -32,6 +32,7 @@ const (
 	screenWorktree
 	screenFileAction
 	screenConfirmDiscard
+	screenConfirmResolveAll
 )
 
 type choice struct {
