@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"charm.land/bubbles/v2/list"
@@ -21,6 +22,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 		m.resize()
 		return m, nil
+
+	case tea.MouseClickMsg:
+		return m.handleMouseClick(msg)
 
 	case diffLoadedMsg:
 		m.loading = false
@@ -147,6 +151,15 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 
+		if m.showHelp {
+			m.showHelp = false
+			return m, nil
+		}
+		if key == "?" || msg.Text == "?" {
+			m.showHelp = true
+			return m, nil
+		}
+
 		if key == "ctrl+c" {
 			return m, tea.Quit
 		}
@@ -166,10 +179,16 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateReview(msg, key)
 		case screenSession:
 			return m.updateSession(msg, key)
+		case screenDraft:
+			return m.updateDraft(msg, key)
+		case screenDraftName:
+			return m.updateDraftName(key)
 		case screenFileAction:
 			return m.updateFileAction(msg, key)
 		case screenConfirmDiscard:
 			return m.updateConfirmDiscard(key)
+		case screenConfirmSend:
+			return m.updateConfirmSend(key)
 		case screenSessionID:
 			return m.updateSessionID(key)
 		case screenDone:
@@ -192,8 +211,14 @@ func (m *model) updateWorktree(msg tea.KeyPressMsg, key string) (tea.Model, tea.
 		root := item.id
 		m.repoRoot = root
 		m.repoName = filepath.Base(root)
-		if m.initialRoot != "" && m.draftPath == DefaultDraftPath(m.initialRoot) {
-			m.draftPath = DefaultDraftPath(root)
+		if m.initialRoot != "" && (m.draftPath == DefaultDraftPath(m.initialRoot) || review.IsNamedDraftPath(m.draftPath, m.initialRoot)) {
+			if review.IsNamedDraftPath(m.draftPath, m.initialRoot) {
+				if rel, err := filepath.Rel(m.initialRoot, m.draftPath); err == nil {
+					m.draftPath = filepath.Join(root, rel)
+				}
+			} else {
+				m.draftPath = DefaultDraftPath(root)
+			}
 			saved, err := review.Load(m.draftPath)
 			if err != nil {
 				m.status = err.Error()
@@ -342,9 +367,14 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 	case "v":
 		m.toggleResolveAtCursor()
 		return m, nil
+	case "N", "shift+n":
+		m.jumpToNextUnresolved()
+		return m, nil
 	case "d":
 		m.deleteAtCursor()
 		return m, nil
+	case "D":
+		return m.openDrafts()
 	case "a":
 		return m.openActionMenu()
 	case "s":
@@ -469,7 +499,8 @@ func (m *model) updateSession(msg tea.KeyPressMsg, key string) (tea.Model, tea.C
 			m.status = "dry run — nothing was sent"
 			return m, nil
 		}
-		return m, m.beginDelivery(item.id, item.desc, prompt)
+		m.prepareSend(item.id, item.desc, prompt)
+		return m, nil
 	}
 	return m, cmd
 }
@@ -493,7 +524,8 @@ func (m *model) updateSessionID(key string) (tea.Model, tea.Cmd) {
 			m.status = "dry run — nothing was sent"
 			return m, nil
 		}
-		return m, m.beginDelivery(id, sessionTitle(id), prompt)
+		m.prepareSend(id, sessionTitle(id), prompt)
+		return m, nil
 	case "esc":
 		m.screen = screenSession
 		return m, nil
@@ -508,6 +540,111 @@ func (m *model) updateSessionID(key string) (tea.Model, tea.Cmd) {
 		m.sessionIDBuf += text
 	}
 	return m, nil
+}
+
+func (m *model) openDrafts() (tea.Model, tea.Cmd) {
+	m.buildDraftItems()
+	m.draftList.Select(0)
+	m.screen = screenDraft
+	m.status = "enter to reopen a draft · n to start a named draft"
+	return m, nil
+}
+
+func (m *model) buildDraftItems() {
+	drafts, err := review.Drafts(m.repoRoot)
+	if err != nil {
+		m.status = err.Error()
+		return
+	}
+	m.drafts = drafts
+	items := make([]list.Item, 0, len(drafts))
+	for _, d := range drafts {
+		name := d.Name
+		if name == "" {
+			name = "default"
+		}
+		items = append(items, choice{title: name, desc: d.Path, id: d.Name})
+	}
+	m.draftList.SetItems(items)
+}
+
+func (m *model) updateDraft(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cmd) {
+	if key == "esc" {
+		m.screen = screenReview
+		return m, nil
+	}
+	if key == "n" {
+		m.draftNameBuf = ""
+		m.screen = screenDraftName
+		m.status = "type a draft name, then Enter"
+		return m, nil
+	}
+	var cmd tea.Cmd
+	m.draftList, cmd = m.draftList.Update(msg)
+	if key == "enter" {
+		item, ok := m.draftList.SelectedItem().(choice)
+		if !ok {
+			return m, cmd
+		}
+		if err := m.switchDraft(item.id); err != nil {
+			m.status = err.Error()
+			return m, nil
+		}
+		m.screen = screenReview
+		m.status = "reopened draft " + draftLabel(item.id)
+	}
+	return m, cmd
+}
+
+func (m *model) updateDraftName(key string) (tea.Model, tea.Cmd) {
+	switch key {
+	case "enter":
+		name := strings.TrimSpace(m.draftNameBuf)
+		if err := m.switchDraft(name); err != nil {
+			m.status = err.Error()
+			return m, nil
+		}
+		m.screen = screenReview
+		m.status = "started draft " + draftLabel(name)
+		return m, nil
+	case "esc":
+		m.screen = screenDraft
+		return m, nil
+	case "space":
+		m.draftNameBuf += " "
+		return m, nil
+	case "backspace":
+		r := []rune(m.draftNameBuf)
+		if len(r) > 0 {
+			m.draftNameBuf = string(r[:len(r)-1])
+		}
+		return m, nil
+	}
+	if text := keyText(key); text != "" {
+		m.draftNameBuf += text
+	}
+	return m, nil
+}
+
+func (m *model) switchDraft(name string) error {
+	path, err := review.DraftPath(m.repoRoot, name)
+	if err != nil {
+		return err
+	}
+	saved, err := review.Load(path)
+	if err != nil {
+		return err
+	}
+	m.draftPath = path
+	m.review = saved
+	return nil
+}
+
+func draftLabel(name string) string {
+	if name == "" {
+		return "default"
+	}
+	return name
 }
 
 func (m *model) currentFile() (diffx.FileDiff, bool) {
@@ -792,6 +929,114 @@ func (m *model) toggleResolveAtCursor() {
 	m.status = "thread resolved"
 }
 
+// unresolvedPosition is an unresolved thread ordered by where it sits in the
+// review, so jumping moves predictably through files and lines.
+type unresolvedPosition struct {
+	fileIdx int
+	line    int
+	comment review.Comment
+}
+
+// unresolvedPositions derives the navigable threads from review.Unresolved.
+// Threads whose file is no longer in the diff are skipped: there is no line
+// to move the cursor to.
+func (m *model) unresolvedPositions() []unresolvedPosition {
+	positions := make([]unresolvedPosition, 0)
+	for _, c := range review.Unresolved(m.review) {
+		fileIdx := m.fileIndex(c.File)
+		if fileIdx < 0 {
+			continue
+		}
+		positions = append(positions, unresolvedPosition{fileIdx: fileIdx, line: c.Line, comment: c})
+	}
+	sort.SliceStable(positions, func(i, j int) bool {
+		if positions[i].fileIdx != positions[j].fileIdx {
+			return positions[i].fileIdx < positions[j].fileIdx
+		}
+		return positions[i].line < positions[j].line
+	})
+	return positions
+}
+
+func (m *model) fileIndex(path string) int {
+	for i, f := range m.diff.Files {
+		if f.Path == path {
+			return i
+		}
+	}
+	return -1
+}
+
+func (m *model) cursorPosition() (int, int) {
+	line := 0
+	if m.fileView {
+		line = m.fileLineIdx + 1
+	} else if lines := m.currentLines(); m.lineIdx < len(lines) {
+		line = lines[m.lineIdx].NewNo
+	}
+	return m.fileIdx, line
+}
+
+// jumpToNextUnresolved moves to the first unresolved thread after the cursor,
+// wrapping to the first one at the end. Resolved state comes only from
+// review.Unresolved, never from a second flag on the model.
+func (m *model) jumpToNextUnresolved() {
+	threads := review.Unresolved(m.review)
+	if len(threads) == 0 {
+		m.status = "all threads resolved"
+		return
+	}
+	positions := m.unresolvedPositions()
+	if len(positions) == 0 {
+		m.status = "no unresolved threads in this diff"
+		return
+	}
+
+	curFile, curLine := m.cursorPosition()
+	next := len(positions)
+	for i, p := range positions {
+		if p.fileIdx > curFile || (p.fileIdx == curFile && p.line > curLine) {
+			next = i
+			break
+		}
+	}
+	wrapped := next == len(positions)
+	if wrapped {
+		next = 0
+	}
+
+	p := positions[next]
+	m.gotoThread(p.comment)
+	status := fmt.Sprintf("unresolved thread %d/%d: %s:%d", next+1, len(positions), p.comment.File, p.comment.Line)
+	if wrapped {
+		status = "wrapped to " + status
+	}
+	m.status = status
+}
+
+// gotoThread puts the cursor on a thread's line in the active view. When the
+// line is not part of the diff (comments can be left outside it in file view),
+// it opens the full file at that line instead.
+func (m *model) gotoThread(c review.Comment) {
+	m.fileIdx = m.fileIndex(c.File)
+	m.clampFileOffset()
+	if !m.fileView {
+		for i, l := range m.currentLines() {
+			if l.NewNo == c.Line {
+				m.lineIdx = i
+				m.setDiffContent()
+				return
+			}
+		}
+	}
+	m.fileLineIdx = max(0, c.Line-1)
+	if !m.loadFileLines() {
+		return
+	}
+	m.fileView = true
+	m.setFileContent()
+}
+
 func (m *model) deleteAtCursor() {
 	f, ok := m.currentFile()
 	if !ok {
@@ -819,6 +1064,30 @@ func (m *model) deleteAtCursor() {
 	m.saveDraft()
 	m.refreshView()
 	m.status = "comment deleted"
+}
+
+// prepareSend holds the delivery for review. No command is returned here: the
+// agent is only contacted after the reviewer confirms.
+func (m *model) prepareSend(sessionID, sessionLabel, prompt string) {
+	m.pending = pendingSend{sessionID: sessionID, sessionLabel: sessionLabel, prompt: prompt}
+	m.screen = screenConfirmSend
+	m.status = "confirm before sending"
+}
+
+// updateConfirmSend requires one explicit key to dispatch; escape (or n)
+// cancels without contacting the agent.
+func (m *model) updateConfirmSend(key string) (tea.Model, tea.Cmd) {
+	switch key {
+	case "y", "enter":
+		p := m.pending
+		m.pending = pendingSend{}
+		return m, m.beginDelivery(p.sessionID, p.sessionLabel, p.prompt)
+	case "esc", "n":
+		m.pending = pendingSend{}
+		m.screen = screenReview
+		m.status = "send cancelled"
+	}
+	return m, nil
 }
 
 // beginDelivery records the summary before starting, so an early failure and

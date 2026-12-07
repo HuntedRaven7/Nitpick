@@ -70,6 +70,31 @@ Binary files a/logo.png and b/logo.png differ
 	}
 }
 
+func TestStats(t *testing.T) {
+	got := Parse(sample).Stats()
+	want := Stats{Files: 1, Additions: 3, Deletions: 1}
+	if got != want {
+		t.Fatalf("Stats() = %+v, want %+v", got, want)
+	}
+}
+
+func TestStatsAcrossFilesAndBinary(t *testing.T) {
+	d := Parse(`diff --git a/a.txt b/a.txt
+--- a/a.txt
++++ b/a.txt
+@@ -1 +1 @@
+-old
++new
+diff --git a/logo.png b/logo.png
+Binary files a/logo.png and b/logo.png differ
+`)
+	got := d.Stats()
+	want := Stats{Files: 2, Additions: 1, Deletions: 1}
+	if got != want {
+		t.Fatalf("Stats() = %+v, want %+v", got, want)
+	}
+}
+
 func TestSnippetIncludesNeighbours(t *testing.T) {
 	d := Parse(sample)
 	got := d.Snippet("main.go", 3, 1)
