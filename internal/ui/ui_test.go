@@ -184,56 +184,6 @@ func TestSendDryRunShowsPrompt(t *testing.T) {
 	}
 }
 
-func TestPRCommentFlowKeepsPathsAndLines(t *testing.T) {
-	root := t.TempDir()
-	binDir := filepath.Join(root, "bin")
-	if err := os.MkdirAll(binDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	script := "#!/bin/sh\ncat <<'EOF'\n" + prDiffForUI + "EOF\n"
-	if err := os.WriteFile(filepath.Join(binDir, "gh"), []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-
-	m := New(root, filepath.Join(root, "review.json"), review.Review{}, true, gitx.PR, "14")
-	m = send(m, loadDiffCmd(root, gitx.PR, "14")())
-	if m.loadErr != nil {
-		t.Fatal(m.loadErr)
-	}
-	if len(m.diff.Files) != 1 || m.diff.Files[0].Path != "internal/foo.go" {
-		t.Fatalf("files = %+v", m.diff.Files)
-	}
-
-	m = press(m, 'c')
-	for _, r := range "why?" {
-		m = press(m, r)
-	}
-	m = send(m, tea.KeyPressMsg{Code: tea.KeyEnter})
-	m = press(m, 's')
-	if m.screen != screenDone {
-		t.Fatalf("screen = %v, status = %q", m.screen, m.status)
-	}
-	for _, want := range []string{"internal/foo.go:2", "why?"} {
-		if !strings.Contains(m.result.prompt, want) {
-			t.Errorf("prompt missing %q:\n%s", want, m.result.prompt)
-		}
-	}
-	if m.result.session != "not sent" {
-		t.Errorf("session = %q; dry run must not deliver", m.result.session)
-	}
-}
-
-const prDiffForUI = `diff --git a/internal/foo.go b/internal/foo.go
-index 1111111..2222222 100644
---- a/internal/foo.go
-+++ b/internal/foo.go
-@@ -1,2 +1,3 @@
- package foo
-+// review me
- func Foo() {}
-`
-
 func TestFileViewCommentFlow(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("one\ntwo\nthree\n"), 0o600); err != nil {

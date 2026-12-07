@@ -87,7 +87,7 @@ type model struct {
 	height int
 
 	sourceList list.Model
-	selector   string
+	refBuf     string
 	source     gitx.Source
 	diff       diffx.Diff
 	loadErr    error
@@ -128,8 +128,7 @@ type model struct {
 }
 
 // New builds the root model. A pre-set source skips the startup picker.
-// selector is the ref to compare, or the PR number or URL for a PR source.
-func New(root, draftPath string, saved review.Review, dryRun bool, preset gitx.Source, selector string) *model {
+func New(root, draftPath string, saved review.Review, dryRun bool, preset gitx.Source, ref string) *model {
 	m := &model{
 		repoRoot:  root,
 		draftPath: draftPath,
@@ -137,7 +136,7 @@ func New(root, draftPath string, saved review.Review, dryRun bool, preset gitx.S
 		dryRun:    dryRun,
 		source:    preset,
 		review:    saved,
-		selector:  selector,
+		refBuf:    ref,
 	}
 
 	sourceItems := make([]list.Item, 0, len(gitx.Sources))
@@ -200,14 +199,14 @@ func New(root, draftPath string, saved review.Review, dryRun bool, preset gitx.S
 // Init kicks off the diff load when the source was supplied on the command line.
 func (m *model) Init() tea.Cmd {
 	if m.source != "" {
-		return loadDiffCmd(m.repoRoot, m.source, m.selector)
+		return loadDiffCmd(m.repoRoot, m.source, m.refBuf)
 	}
 	return nil
 }
 
-func loadDiffCmd(root string, source gitx.Source, selector string) tea.Cmd {
+func loadDiffCmd(root string, source gitx.Source, ref string) tea.Cmd {
 	return func() tea.Msg {
-		raw, err := gitx.Diff(root, source, selector)
+		raw, err := gitx.Diff(root, source, ref)
 		if err != nil {
 			return diffLoadedMsg{err: err}
 		}

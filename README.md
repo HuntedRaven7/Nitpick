@@ -24,14 +24,11 @@ Run Nitpick inside a git repository:
 ./nitpick
 ```
 
-Pick one of four sources:
+Pick one of three sources:
 
 - Working tree, staged and unstaged changes against `HEAD`
 - Staged changes only
 - A ref against `HEAD`, such as `main`
-- A GitHub PR, selected by number or URL (empty uses the current branch's PR)
-
-The PR source runs `gh pr diff` from the repository root. It needs an authenticated `gh` and read access to the PR.
 
 The review screen has three panes: files on the left, the diff in the middle, and comments for the current file on the right.
 
@@ -88,20 +85,12 @@ Use `--dry-run` to build the prompt and preview it without contacting an agent:
 ./nitpick --dry-run
 ```
 
-Review a PR without the source picker:
-
-```
-./nitpick --pr 14
-./nitpick --pr https://github.com/owner/repo/pull/14
-```
-
 ## Flags
 
 | Flag | Meaning |
 | --- | --- |
-| `--source working-tree\|staged\|ref\|pr` | Skip the source picker |
+| `--source working-tree\|staged\|ref` | Skip the source picker |
 | `--ref <ref>` | Ref to compare with `HEAD` when `--source=ref`, default `main` |
-| `--pr <number\|URL>` | Review a GitHub PR; selects the PR source |
 | `--review <path>` | Where to save the draft, default `<repo>/.nitpick/review.json` |
 | `--dry-run` | Preview the prompt without sending it |
 
