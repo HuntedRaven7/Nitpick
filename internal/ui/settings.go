@@ -15,3 +15,9 @@ func (m *model) SetTemplates(templates []review.Template) {
 		m.templates = append([]review.Template(nil), templates...)
 	}
 }
+
+// SetEditor names the external file editor used by Shift+E. An empty value
+// keeps the $EDITOR (then vi) fallback.
+func (m *model) SetEditor(editor string) {
+	m.externalEditor = editor
+}

@@ -36,6 +36,7 @@ type Config struct {
 	Defaults  Defaults                `toml:"defaults"`
 	Templates []Template              `toml:"templates"`
 	Agents    map[string]AgentOptions `toml:"agents"`
+	Editor    string                  `toml:"editor"` // name or absolute path; falls back to $EDITOR, then vi
 }
 
 // DefaultPath returns the platform config location, or empty if it cannot be

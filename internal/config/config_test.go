@@ -8,7 +8,8 @@ import (
 
 func TestLoadAndValidate(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
-	data := `[defaults]
+	data := `editor = "nvim"
+[defaults]
 source = "ref"
 ref = "main"
 agent = "claude"
@@ -31,6 +32,9 @@ permission_mode = "acceptEdits"
 	}
 	if c.Defaults.Source != "ref" || c.Defaults.Ref != "main" || c.Defaults.Agent != "claude" {
 		t.Errorf("defaults = %+v", c.Defaults)
+	}
+	if c.Editor != "nvim" {
+		t.Errorf("editor = %q, want nvim", c.Editor)
 	}
 	if len(c.Templates) != 1 || c.Templates[0].Label != "ask why" {
 		t.Errorf("templates = %+v", c.Templates)

@@ -50,6 +50,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.status = fmt.Sprintf("reviewing %d changed file(s)", len(m.diff.Files))
 		return m, nil
 
+	case editorFinishedMsg:
+		if msg.err != nil {
+			m.status = fmt.Sprintf("editor failed: %v", msg.err)
+		}
+		return m, nil
+
 	case fileActionDoneMsg:
 		m.loading = false
 		m.screen = screenReview
@@ -356,7 +362,7 @@ func keyText(key string) string {
 // until a file filter is active, the way j/k/q do in the session picker.
 func reviewCommandKey(text string) bool {
 	switch text {
-	case "j", "k", "J", "K", "g", "G", "n", "p", "c", "e", "r", "v", "V", "d", "a", "s", "N", "D", "w", "P":
+	case "j", "k", "J", "K", "g", "G", "n", "p", "c", "e", "E", "r", "v", "V", "d", "a", "s", "N", "D", "w", "P":
 		return true
 	}
 	return false
@@ -458,6 +464,9 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 		return m, cmd
 	case "e":
 		cmd := m.openEditor(false)
+		return m, cmd
+	case "E", "shift+e":
+		cmd := m.openExternalEditor()
 		return m, cmd
 	case "r":
 		cmd := m.openReplyEditor()

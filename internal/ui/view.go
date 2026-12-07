@@ -152,9 +152,9 @@ func (m model) footerHints() string {
 				hints = "type comment · ctrl+t templates · ctrl+s submit · esc cancel"
 			}
 		} else if m.fileView {
-			hints = "j/k file lines · J/K or wheel scroll comments · enter open file · esc back to diff · n/p files · type / + path to filter · esc clear · N next unresolved · c comment · r reply · v resolve · V resolve all · e edit · d delete · a actions · D drafts · s send" + publishHint + " · q quit"
+			hints = "j/k file lines · J/K or wheel scroll comments · enter open file · esc back to diff · n/p files · type / + path to filter · esc clear · N next unresolved · c comment · r reply · v resolve · V resolve all · e edit · E open in editor · d delete · a actions · D drafts · s send" + publishHint + " · q quit"
 		} else {
-			hints = "j/k diff lines · w word diff · J/K or wheel scroll comments · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · type / + path to filter · esc clear · N next unresolved · c comment · r reply · v resolve · V resolve all · e edit · d delete · a actions · D drafts · s send" + publishHint + " · q quit"
+			hints = "j/k diff lines · w word diff · J/K or wheel scroll comments · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · type / + path to filter · esc clear · N next unresolved · c comment · r reply · v resolve · V resolve all · e edit · E open in editor · d delete · a actions · D drafts · s send" + publishHint + " · q quit"
 		}
 	case screenFileAction:
 		hints = "j/k move · enter run action · esc back · q quit"
