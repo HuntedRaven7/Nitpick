@@ -38,6 +38,9 @@ var names = map[screen]string{
 // step mirrors the screen cases in internal/ui/update.go: Update's global
 // keys, updateReview, updateSource, updateSession, and the confirmation paths.
 func step(s screen, key string) screen {
+	if s == help && key != "ctrl+c" {
+		return review // the overlay closes on any key
+	}
 	switch key {
 	case "ctrl+c":
 		return quit
@@ -126,7 +129,10 @@ func step(s screen, key string) screen {
 			return sending
 		}
 	case "?":
-		if s != help && s != sessionID && s != draftName && s != ref {
+		if s == help {
+			return review // any key closes the help overlay
+		}
+		if s != sessionID && s != draftName && s != ref {
 			return help
 		}
 	}
