@@ -108,6 +108,9 @@ GitHub only accepts inline comments on lines that appear in the PR diff. A threa
 | `--ref <ref>` | Ref to compare with `HEAD` when `--source=ref`, default `main` |
 | `--review <path>` | Where to save the draft, default `<repo>/.nitpick/review.json` |
 | `--dry-run` | Preview the prompt without sending it |
+| `--add-plugin <path>` | Install an agent plugin from a local git repository |
+| `--list-plugins` | List installed plugins |
+| `--remove-plugin <id>` | Remove an installed plugin |
 
 ## Drafts
 
@@ -186,9 +189,54 @@ checksums. Nightly builds do not update the cask.
 Locally, `make release` runs the stable release from a pushed tag and
 `make nightly` builds a snapshot without publishing.
 
+## Plugins
+
+A plugin adds an agent without changing Nitpick or waiting for a release. Install one from a **local git repository**:
+
+```
+nitpick --add-plugin ../my-nitpick-plugin
+nitpick --list-plugins
+nitpick --remove-plugin myagent
+```
+
+The install clones the repository into the user config directory (`nitpick/plugins` under `os.UserConfigDir()`, or `NITPICK_PLUGIN_DIR` if set). `--add-plugin` works offline and fails if the manifest is missing or invalid. Installing the same manifest twice is a no-op; a different plugin with the same ID must be removed first. `--list-plugins` prints `id`, `name`, and `command` for each installed plugin. Removal deletes that plugin's directory.
+
+A plugin repository needs a `manifest.json` at its root:
+
+```json
+{
+  "id": "myagent",
+  "name": "My Agent",
+  "icon": "󰏖",
+  "command": "bin/myagent.sh",
+  "protocol": 1
+}
+```
+
+`id` must be lowercase letters, digits, `-` or `_`, and must not collide with a built-in agent. `command` is either a path relative to the plugin directory or a bare name found on `PATH`. `icon` is optional; `NITPICK_ICON_<ID>` still overrides it. `protocol` defaults to `1`.
+
+The command speaks a small external-process protocol. Nitpick runs it with the working directory set to the plugin directory:
+
+| Invocation | Contract |
+| --- | --- |
+| `<command> sessions <repo-root>` | Print a JSON array of `{"id","title","directory","updated_at"}` to stdout and nothing else. `updated_at` is RFC 3339. Sessions outside the repository (including its other worktrees) are filtered out. |
+| `<command> send <repo-root> <session-id>` | Read the review prompt from stdin. An empty session ID starts a new session. Output is streamed into Nitpick's status line. |
+
+A minimal plugin looks like this:
+
+```sh
+#!/bin/sh
+case "$1" in
+  sessions) printf '[{"id":"s1","title":"chat","directory":"%s","updated_at":"2026-01-02T03:04:05Z"}]\n' "$2" ;;
+  send) cat >/dev/null ;; # read stdin, then resume "$3" in your agent
+esac
+```
+
+Plugins use the same `agent.Harness` detection, session, and delivery seams as built-in agents. An external command was chosen over native Go cgo plugins: it needs no matching toolchain or build flags, works across releases, and keeps a broken plugin from crashing Nitpick.
+
 ## Add another agent
 
-Implement `agent.Harness` in `internal/agent` and add it to `agent.All`. Detection, session listing, and delivery all live behind that interface. Open issues track the agents we have not added yet.
+Implement `agent.Harness` in `internal/agent` and add it to `agent.All`. Detection, session listing, and delivery all live behind that interface. Open issues track the agents we have not added yet. The plugin protocol above is the alternative when the integration should live outside this repository.
 
 ## Design notes
 
