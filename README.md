@@ -103,6 +103,7 @@ The agent names use these Nerd Font v3 glyphs:
 | `claude` | `U+F005` | `nf-fa-star` |
 | `codex` | `U+F121` | `nf-fa-code` |
 | `pi` | `U+F1EC` | `nf-fa-calculator` |
+| `aider` | `U+F075` | `nf-fa-comment` |
 
 Override a glyph when your font maps it differently, for example `NITPICK_ICON_PI='π'`. Other settings:
 
@@ -112,6 +113,9 @@ Override a glyph when your font maps it differently, for example `NITPICK_ICON_P
 | `NITPICK_CLAUDE_PROJECTS_DIR` | Override Claude session directory |
 | `NITPICK_CODEX_SESSIONS_DIR` | Override Codex session directory |
 | `NITPICK_PI_SESSION_DIR` | Override Pi session directory |
+| `NITPICK_AIDER_CHAT_HISTORY_FILE` | Override aider chat history file, default `.aider.chat.history.md` in the repo |
+
+Aider keeps one chat per repository, so Nitpick lists it as a single session. Sending uses `aider --message <prompt>`, and resuming adds `--restore-chat-history`. The headless delivery adds `--yes-always` so aider never waits for confirmation.
 
 ## Releases
 
