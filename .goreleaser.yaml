@@ -59,7 +59,7 @@ homebrew_casks:
     description: Terminal review tool for agent-written diffs
     repository:
       owner: HuntedRaven7
-      name: Nitpick
+      name: homebrew-nitpick
       branch: main
     commit_author:
       name: goreleaserbot
