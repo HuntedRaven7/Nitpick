@@ -36,7 +36,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.diff = msg.diff
 		m.loadErr = nil
 		m.fileIdx = 0
+		if files := m.visibleFiles(); len(files) > 0 {
+			m.fileIdx = files[0]
+		}
 		m.fileOffset = 0
+		m.commentOffset = 0
 		m.lineIdx = m.firstInterestingLine()
 		m.fileView = false
 		m.fileLines = nil
@@ -93,9 +97,41 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.screen = screenDone
 		if msg.err != nil {
 			m.status = "delivery failed"
-		} else {
-			m.status = "comments sent"
+			return m, nil
 		}
+		m.status = "comments sent"
+		ids := review.DoneThreadIDs(m.streamOutput, m.sendThreads)
+		if len(ids) > 0 {
+			marked := make(map[string]bool, len(ids))
+			for _, id := range ids {
+				marked[id] = true
+			}
+			m.pendingResolve = nil
+			for _, c := range m.sendThreads {
+				if marked[c.ID] {
+					m.pendingResolve = append(m.pendingResolve, c)
+				}
+			}
+			m.screen = screenResolve
+			m.status = fmt.Sprintf("agent marked %d thread(s) done — resolve?", len(m.pendingResolve))
+		}
+		return m, nil
+
+	case tea.MouseWheelMsg:
+		// The wheel pages the comments pane during review; editing and the
+		// other screens keep their own input handling.
+		if m.screen != screenReview || m.loading || m.editing {
+			return m, nil
+		}
+		switch msg.Button {
+		case tea.MouseWheelUp:
+			m.commentOffset--
+		case tea.MouseWheelDown:
+			m.commentOffset++
+		default:
+			return m, nil
+		}
+		m.clampCommentOffset()
 		return m, nil
 
 	case tea.KeyPressMsg:
@@ -164,7 +200,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		}
 		if key == "q" && m.screen != screenSending && m.screen != screenRef && m.screen != screenSessionID &&
-			!(m.screen == screenSession && m.sessionFilter != "") {
+			!(m.screen == screenSession && m.sessionFilter != "") &&
+			!(m.screen == screenReview && m.fileFilter != "") {
 			return m, tea.Quit
 		}
 
@@ -187,10 +224,14 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateFileAction(msg, key)
 		case screenConfirmDiscard:
 			return m.updateConfirmDiscard(key)
+		case screenConfirmResolveAll:
+			return m.updateConfirmResolveAll(key)
 		case screenConfirmSend:
 			return m.updateConfirmSend(key)
 		case screenSessionID:
 			return m.updateSessionID(key)
+		case screenResolve:
+			return m.updateResolve(key)
 		case screenDone:
 			if key == "esc" || key == "enter" {
 				m.screen = screenReview
@@ -295,13 +336,47 @@ func keyText(key string) string {
 	return ""
 }
 
+// reviewCommandKey lists the review shortcuts that keep their command meaning
+// until a file filter is active, the way j/k/q do in the session picker.
+func reviewCommandKey(text string) bool {
+	switch text {
+	case "j", "k", "J", "K", "g", "G", "n", "p", "c", "e", "r", "v", "V", "d", "a", "s", "N", "D", "w":
+		return true
+	}
+	return false
+}
+
 func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cmd) {
+	// File path filtering follows the session picker: type to filter,
+	// backspace trims, Escape clears. Once a filter is active, typed
+	// characters extend it instead of firing review commands.
+	if key == "esc" && m.fileFilter != "" {
+		m.setFileFilter("")
+		return m, nil
+	}
+	if key == "backspace" && m.fileFilter != "" {
+		runes := []rune(m.fileFilter)
+		m.setFileFilter(string(runes[:len(runes)-1]))
+		return m, nil
+	}
+	if text := keyText(key); text != "" && (m.fileFilter != "" || !reviewCommandKey(text)) {
+		m.setFileFilter(m.fileFilter + text)
+		return m, nil
+	}
 	switch key {
 	case "j", "down":
 		m.moveLine(1)
 		return m, nil
 	case "k", "up":
 		m.moveLine(-1)
+		return m, nil
+	case "J", "shift+j":
+		m.commentOffset++
+		m.clampCommentOffset()
+		return m, nil
+	case "K", "shift+k":
+		m.commentOffset--
+		m.clampCommentOffset()
 		return m, nil
 	case "g":
 		if m.fileView {
@@ -329,6 +404,13 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 	case "esc":
 		if m.fileView {
 			m.closeFileView()
+		}
+		return m, nil
+	case "w":
+		if !m.fileView {
+			m.wordDiff = !m.wordDiff
+			m.status = map[bool]string{true: "word-level diff", false: "line-based diff"}[m.wordDiff]
+			m.refreshView()
 		}
 		return m, nil
 	case "ctrl+d":
@@ -367,6 +449,8 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 	case "v":
 		m.toggleResolveAtCursor()
 		return m, nil
+	case "V", "shift+v":
+		return m.openResolveAllConfirmation()
 	case "N", "shift+n":
 		m.jumpToNextUnresolved()
 		return m, nil
@@ -395,6 +479,16 @@ func (m *model) sessionHarness() agent.Harness {
 		}
 	}
 	return m.chosen
+}
+
+// openResolveAllConfirmation asks before resolving every unresolved thread.
+func (m *model) openResolveAllConfirmation() (tea.Model, tea.Cmd) {
+	if len(review.Unresolved(m.review)) == 0 {
+		m.status = "no unresolved threads to resolve"
+		return m, nil
+	}
+	m.screen = screenConfirmResolveAll
+	return m, nil
 }
 
 func (m *model) openActionMenu() (tea.Model, tea.Cmd) {
@@ -446,6 +540,51 @@ func (m *model) updateConfirmDiscard(key string) (tea.Model, tea.Cmd) {
 	if key == "esc" || key == "n" || key == "enter" {
 		m.screen = screenReview
 		m.status = "discard cancelled"
+	}
+	return m, nil
+}
+
+// updateConfirmResolveAll requires an explicit y. Enter, esc and n all cancel.
+func (m *model) updateConfirmResolveAll(key string) (tea.Model, tea.Cmd) {
+	if key == "y" {
+		n := m.review.ResolveAll()
+		m.saveDraft()
+		m.refreshView()
+		m.screen = screenReview
+		m.status = fmt.Sprintf("resolved %d thread(s)", n)
+		return m, nil
+	}
+	if key == "esc" || key == "n" || key == "enter" {
+		m.screen = screenReview
+		m.status = "resolve all cancelled"
+		return m, nil
+	}
+	return m, nil
+}
+
+// updateResolve applies the resolution offer built from streamed agent output.
+// The offer is never applied without an explicit confirmation keypress.
+func (m *model) updateResolve(key string) (tea.Model, tea.Cmd) {
+	if key != "y" && key != "enter" && key != "n" && key != "esc" {
+		return m, nil
+	}
+	count := 0
+	if key == "y" || key == "enter" {
+		for _, c := range m.pendingResolve {
+			if m.review.SetResolved(c.ID, true) {
+				count++
+			}
+		}
+		m.saveDraft()
+		m.refreshView()
+	}
+	m.pendingResolve = nil
+	m.sendThreads = nil
+	m.screen = screenDone
+	if count > 0 {
+		m.status = fmt.Sprintf("comments sent · %d thread(s) resolved", count)
+	} else {
+		m.status = "comments sent · threads left unresolved"
 	}
 	return m, nil
 }
@@ -704,21 +843,69 @@ func (m *model) moveLine(delta int) {
 	m.refreshView()
 }
 
+// visibleFiles returns indices into diff.Files whose path matches the active
+// filter, in diff order. An empty filter matches every file.
+func (m *model) visibleFiles() []int {
+	query := strings.Trim(strings.ToLower(strings.TrimSpace(m.fileFilter)), "/")
+	out := make([]int, 0, len(m.diff.Files))
+	for i, f := range m.diff.Files {
+		if query == "" || strings.Contains(strings.ToLower(f.Path), query) {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+// filePosition finds idx in the visible list, defaulting to its first row.
+func filePosition(files []int, idx int) int {
+	for pos, i := range files {
+		if i == idx {
+			return pos
+		}
+	}
+	return 0
+}
+
+// setFileFilter mirrors the session picker's type-to-filter behavior: rebuild
+// the visible list and move the selection to its first match.
+func (m *model) setFileFilter(filter string) {
+	m.fileFilter = filter
+	m.fileOffset = 0
+	files := m.visibleFiles()
+	m.fileView = false
+	if len(files) > 0 {
+		m.fileIdx = files[0]
+		m.lineIdx = m.firstInterestingLine()
+	}
+	m.refreshView()
+	if filter == "" {
+		m.status = "file filter cleared"
+	} else if len(files) == 0 {
+		m.status = fmt.Sprintf("no files match %q", filter)
+	} else {
+		m.status = fmt.Sprintf("%d/%d files match %q", len(files), len(m.diff.Files), filter)
+	}
+}
+
 func (m *model) changeFile(delta int) {
-	files := len(m.diff.Files)
-	if files == 0 {
+	files := m.visibleFiles()
+	if len(files) == 0 {
 		return
 	}
-	m.fileIdx = (m.fileIdx + delta + files) % files
+	pos := (filePosition(files, m.fileIdx) + delta + len(files)) % len(files)
+	m.fileIdx = files[pos]
 	m.clampFileOffset()
+	m.commentOffset = 0
 	if m.fileView {
 		if m.loadFileLines() {
 			m.setFileContent()
 		}
+		m.ensureCommentVisible()
 		return
 	}
 	m.lineIdx = m.firstInterestingLine()
 	m.setDiffContent()
+	m.ensureCommentVisible()
 }
 
 func (m *model) openFileView() {
@@ -761,15 +948,21 @@ func (m *model) loadFileLines() bool {
 }
 
 func (m *model) clampFileOffset() {
+	files := m.visibleFiles()
 	visible := max(1, m.innerHeight()-2)
-	if m.fileOffset > len(m.diff.Files)-visible {
-		m.fileOffset = max(0, len(m.diff.Files)-visible)
+	if len(files) == 0 {
+		m.fileOffset = 0
+		return
 	}
-	if m.fileIdx < m.fileOffset {
-		m.fileOffset = m.fileIdx
+	if m.fileOffset > len(files)-visible {
+		m.fileOffset = max(0, len(files)-visible)
 	}
-	if m.fileIdx >= m.fileOffset+visible {
-		m.fileOffset = m.fileIdx - visible + 1
+	pos := filePosition(files, m.fileIdx)
+	if pos < m.fileOffset {
+		m.fileOffset = pos
+	}
+	if pos >= m.fileOffset+visible {
+		m.fileOffset = pos - visible + 1
 	}
 }
 
@@ -787,6 +980,7 @@ func (m *model) refreshView() {
 	} else {
 		m.setDiffContent()
 	}
+	m.ensureCommentVisible()
 }
 
 func (m *model) openEditor(newComment bool) tea.Cmd {
@@ -893,6 +1087,16 @@ func (m *model) submitEditor() {
 
 // commentAtCursor returns the first thread pinned to the line under the cursor.
 func (m *model) commentAtCursor() (review.Comment, bool) {
+	c, ok := m.selectedComment()
+	if !ok {
+		m.status = "no comment on this line"
+	}
+	return c, ok
+}
+
+// selectedComment finds the thread at the cursor without writing status. It
+// is safe to call during navigation.
+func (m *model) selectedComment() (review.Comment, bool) {
 	f, ok := m.currentFile()
 	if !ok {
 		return review.Comment{}, false
@@ -912,10 +1116,38 @@ func (m *model) commentAtCursor() (review.Comment, bool) {
 	}
 	at := m.review.At(f.Path, lineNo)
 	if len(at) == 0 {
-		m.status = "no comment on this line"
 		return review.Comment{}, false
 	}
 	return at[0], true
+}
+
+// clampCommentOffset keeps the pane from scrolling past its content and
+// re-clamps after a resize changes the live pane height.
+func (m *model) clampCommentOffset() {
+	lines := strings.Split(strings.TrimSuffix(m.commentsView(), "\n"), "\n")
+	maxOffset := max(0, len(lines)-m.innerHeight())
+	m.commentOffset = min(max(m.commentOffset, 0), maxOffset)
+}
+
+// ensureCommentVisible pages the comments pane so the thread pinned to the
+// cursor line stays in view while j/k move through a diff.
+func (m *model) ensureCommentVisible() {
+	c, ok := m.selectedComment()
+	if !ok {
+		return
+	}
+	starts := m.commentStarts()
+	target, ok := starts[c.ID]
+	if !ok {
+		return
+	}
+	height := max(1, m.innerHeight())
+	if target < m.commentOffset {
+		m.commentOffset = target
+	} else if target >= m.commentOffset+height {
+		m.commentOffset = target - height + 1
+	}
+	m.clampCommentOffset()
 }
 
 func (m *model) toggleResolveAtCursor() {
@@ -1093,6 +1325,9 @@ func (m *model) updateConfirmSend(key string) (tea.Model, tea.Cmd) {
 // beginDelivery records the summary before starting, so an early failure and
 // the streamed view both have the same metadata.
 func (m *model) beginDelivery(sessionID, sessionLabel, prompt string) tea.Cmd {
+	// The prompt was just formatted from this review; keep its item order so
+	// done markers in the output can be mapped back to thread IDs.
+	m.sendThreads = review.Unresolved(m.review)
 	m.result = sendResultMsg{harness: m.chosen.Name(), session: sessionLabel, prompt: prompt}
 	m.streamOutput = ""
 	m.screen = screenSending

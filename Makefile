@@ -7,7 +7,7 @@ ARGS    ?=
 
 BUILD_FLAGS := -trimpath -ldflags '-s -w'
 
-.PHONY: all build check test test-race vet fmt fmt-check tidy install run release nightly clean help
+.PHONY: all build check test test-race vet fmt fmt-check tidy install run release nightly integration e2e-test property simulation model proofs fuzz-smoke test-ladder clean help
 
 all: build ## Build the binary (default).
 
@@ -51,6 +51,29 @@ release: ## Build and publish a stable release from a pushed tag.
 
 nightly: ## Build a local nightly snapshot.
 	$(GORELEASER) release --snapshot --clean --skip=homebrew
+
+integration: ## Run cross-package integration tests.
+	$(GO) test ./test/integration
+
+e2e-test: ## Run the PTY end-to-end test.
+	$(GO) test -tags=e2e ./test/e2e
+
+property: ## Run property/fuzz seed tests.
+	$(GO) test ./test/property
+
+simulation: ## Run scripted agent simulations.
+	$(GO) test ./test/simulation
+
+model: ## Explore the screen state machine.
+	$(GO) test ./test/model
+
+proofs: ## Run bounded invariant proofs.
+	$(GO) test ./test/proofs
+
+fuzz-smoke: ## Run a short fuzz smoke test.
+	$(GO) test ./test/property -fuzz=FuzzParseNeverPanics -fuzztime=10s
+
+test-ladder: integration property simulation model proofs e2e-test ## Run every testing rung.
 
 clean: ## Remove the bin directory.
 	rm -rf $(BIN_DIR)

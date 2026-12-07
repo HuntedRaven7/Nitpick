@@ -65,12 +65,16 @@ func (m *model) render() string {
 			body = m.pickerView(m.actionList.View())
 		case screenConfirmDiscard:
 			body = m.confirmDiscardView()
+		case screenConfirmResolveAll:
+			body = m.confirmResolveAllView()
 		case screenConfirmSend:
 			body = m.confirmSendView()
 		case screenSessionID:
 			body = m.sessionIDView()
 		case screenSending:
 			body = m.sendingView()
+		case screenResolve:
+			body = m.resolveView()
 		case screenDone:
 			body = m.doneView()
 		}
@@ -107,6 +111,9 @@ func (m model) headerView() string {
 			line += "  " + accentStyle.Render("FILE: "+f.Path)
 		}
 	}
+	if m.wordDiff && !m.fileView {
+		line += "  " + accentStyle.Render("WORD DIFF")
+	}
 	if agents != "" {
 		line += "  " + dimStyle.Render(strings.TrimSpace(agents))
 	}
@@ -141,14 +148,16 @@ func (m model) footerHints() string {
 				hints = "type comment · ctrl+t templates · ctrl+s submit · esc cancel"
 			}
 		} else if m.fileView {
-			hints = "j/k file lines · enter open file · esc back to diff · n/p files · N next unresolved · c comment · r reply · v resolve · e edit · d delete · a actions · D drafts · s send · q quit"
+			hints = "j/k file lines · J/K or wheel scroll comments · enter open file · esc back to diff · n/p files · type / + path to filter · esc clear · N next unresolved · c comment · r reply · v resolve · V resolve all · e edit · d delete · a actions · D drafts · s send · q quit"
 		} else {
-			hints = "j/k diff lines · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · N next unresolved · c comment · r reply · v resolve · e edit · d delete · a actions · D drafts · s send · q quit"
+			hints = "j/k diff lines · w word diff · J/K or wheel scroll comments · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · type / + path to filter · esc clear · N next unresolved · c comment · r reply · v resolve · V resolve all · e edit · d delete · a actions · D drafts · s send · q quit"
 		}
 	case screenFileAction:
 		hints = "j/k move · enter run action · esc back · q quit"
 	case screenConfirmDiscard:
 		hints = "y confirm discard · enter/esc/n cancel"
+	case screenConfirmResolveAll:
+		hints = "y confirm resolve all · enter/esc/n cancel"
 	case screenConfirmSend:
 		hints = "y/enter send · esc/n cancel"
 	case screenRef:
@@ -163,6 +172,8 @@ func (m model) footerHints() string {
 		hints = "type a session ID · enter review prompt · esc back"
 	case screenSending:
 		hints = "please wait…"
+	case screenResolve:
+		hints = "y/enter resolve these threads · n/esc keep them unresolved · q quit"
 	case screenDone:
 		hints = "enter/esc back to review · q quit"
 	}
@@ -193,6 +204,32 @@ func (m model) confirmDiscardView() string {
 		dimStyle.Render("This cannot be undone."),
 		"",
 		dimStyle.Render("y confirm · enter/esc/n cancel")))
+	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
+}
+
+func (m model) confirmResolveAllView() string {
+	count := len(review.Unresolved(m.review))
+	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left,
+		titleStyle.Render(fmt.Sprintf("Resolve all %d unresolved thread(s)?", count)),
+		"",
+		dimStyle.Render("Resolved threads stay visible but are left out of the agent prompt."),
+		"",
+		dimStyle.Render("y confirm · enter/esc/n cancel")))
+	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
+}
+
+func (m model) resolveView() string {
+	rows := []string{
+		accentStyle.Render(fmt.Sprintf("Agent marked %d thread(s) done", len(m.pendingResolve))),
+		"",
+	}
+	width := max(20, m.width-12)
+	for _, c := range m.pendingResolve {
+		body := ansi.Truncate(strings.ReplaceAll(strings.TrimSpace(c.Body), "\n", " "), width, "…")
+		rows = append(rows, commentStyle.Render(fmt.Sprintf("%s:%d", c.File, c.Line))+" "+dimStyle.Render(body))
+	}
+	rows = append(rows, "", dimStyle.Render("Resolve these threads? y/enter yes · n/esc no"))
+	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left, rows...))
 	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
 }
 
@@ -265,7 +302,7 @@ func (m model) reviewView() string {
 	inner := m.innerHeight()
 	files := paneStyle.Width(side).Render(fitHeight(m.filesView(), inner, side-4))
 	diffPane := paneStyle.Render(fitHeight(m.vp.View(), inner, center))
-	notes := paneStyle.Width(comments).Render(fitHeight(m.commentsView(), inner, comments-4))
+	notes := paneStyle.Width(comments).Render(fitHeight(m.scrollComments(inner), inner, comments-4))
 	return lipgloss.JoinHorizontal(lipgloss.Top, files, diffPane, notes)
 }
 
@@ -298,21 +335,30 @@ func fitHeight(s string, height, width int) string {
 
 func (m model) filesView() string {
 	var b strings.Builder
-	b.WriteString(titleStyle.Render("FILES") + "\n\n")
+	title := "FILES"
+	if q := strings.TrimSpace(m.fileFilter); q != "" {
+		title += "  /" + q
+	}
+	b.WriteString(titleStyle.Render(title) + "\n\n")
 	if len(m.diff.Files) == 0 {
 		b.WriteString(dimStyle.Render("No changed files."))
 		return b.String()
 	}
+	files := m.visibleFiles()
+	if len(files) == 0 {
+		b.WriteString(dimStyle.Render("No files match."))
+		return b.String()
+	}
 	visible := max(1, m.innerHeight()-2)
 	start := m.fileOffset
-	end := min(len(m.diff.Files), start+visible)
+	end := min(len(files), start+visible)
 	if start > 0 {
 		b.WriteString(dimStyle.Render("  …") + "\n")
 	}
 	for i := start; i < end; i++ {
-		f := m.diff.Files[i]
+		f := m.diff.Files[files[i]]
 		name := f.Path
-		if i == m.fileIdx {
+		if files[i] == m.fileIdx {
 			name = selectedStyle.Render(name)
 		} else {
 			name = accentStyle.Render(name)
@@ -329,7 +375,7 @@ func (m model) filesView() string {
 		}
 		fmt.Fprintf(&b, "%s%s\n", marker, name)
 	}
-	if end < len(m.diff.Files) {
+	if end < len(files) {
 		b.WriteString(dimStyle.Render("  …"))
 	}
 	return b.String()
@@ -372,6 +418,21 @@ func (m *model) commentBlocks() []commentBlock {
 	return blocks
 }
 
+// commentStarts maps each thread to the line where its block begins in the
+// comments pane. It uses the same blocks as rendering and click handling so
+// scrolling follows the layout the user sees and clicks.
+func (m *model) commentStarts() map[string]int {
+	starts := make(map[string]int)
+	line := 2 // the title and the blank line below it
+	for _, block := range m.commentBlocks() {
+		starts[block.comment.ID] = line
+		for _, text := range block.lines {
+			line += 1 + strings.Count(text, "\n")
+		}
+	}
+	return starts
+}
+
 func (m model) commentsView() string {
 	var b strings.Builder
 	b.WriteString(titleStyle.Render("COMMENTS") + "\n\n")
@@ -388,6 +449,16 @@ func (m model) commentsView() string {
 		b.WriteString(strings.Join(block.lines, "\n") + "\n")
 	}
 	return b.String()
+}
+
+// scrollComments applies the pane offset before fitHeight caps the result to
+// the live pane height, so long threads can be paged through.
+func (m model) scrollComments(height int) string {
+	lines := strings.Split(strings.TrimSuffix(m.commentsView(), "\n"), "\n")
+	maxOffset := max(0, len(lines)-height)
+	start := min(max(m.commentOffset, 0), maxOffset)
+	end := min(len(lines), start+height)
+	return strings.Join(lines[start:end], "\n")
 }
 
 func (m model) helpOverlay() string {
@@ -480,9 +551,17 @@ func (m *model) setDiffContent() {
 		return
 	}
 	rendered := make([]string, 0, len(lines))
+	var highlights [][]bool
+	if m.wordDiff {
+		highlights = wordHighlights(lines)
+	}
 	for i, l := range lines {
 		marker := threadMarker(m.review.At(f.Path, l.NewNo))
-		rendered = append(rendered, renderDiffLine(l, i == m.lineIdx, marker, m.width/3))
+		if m.wordDiff {
+			rendered = append(rendered, renderDiffLine(l, i == m.lineIdx, marker, m.width/3, highlights[i]))
+		} else {
+			rendered = append(rendered, renderDiffLine(l, i == m.lineIdx, marker, m.width/3))
+		}
 	}
 	m.vp.SetContent(strings.Join(rendered, "\n"))
 	m.ensureVisible()
@@ -523,7 +602,7 @@ func (m *model) setFileContent() {
 	m.ensureVisible()
 }
 
-func renderDiffLine(l diffx.DiffLine, selected bool, marker string, width int) string {
+func diffLineParts(l diffx.DiffLine) (string, string, lipgloss.Style) {
 	diffMarker := " "
 	num := fmt.Sprintf("%4d/%d", l.OldNo, l.NewNo)
 	style := dimStyle
@@ -535,15 +614,31 @@ func renderDiffLine(l diffx.DiffLine, selected bool, marker string, width int) s
 	case diffx.Context:
 		num = fmt.Sprintf("%4d/%d", l.OldNo, l.NewNo)
 	}
-	body := fmt.Sprintf("%s %s │ %s", diffMarker, num, truncate(l.Content, max(12, width)))
-	if selected {
-		return selectedStyle.Render(body)
+	return diffMarker, num, style
+}
+
+// renderDiffLine renders one diff line. A word-level highlight slice, when
+// passed, styles the changed words in place without changing the line count.
+func renderDiffLine(l diffx.DiffLine, selected bool, marker string, width int, changed ...[]bool) string {
+	diffMarker, num, style := diffLineParts(l)
+	content := truncate(l.Content, max(12, width))
+	if len(changed) == 0 || changed[0] == nil {
+		body := fmt.Sprintf("%s %s │ %s", diffMarker, num, content)
+		if selected {
+			return selectedStyle.Render(body)
+		}
+		out := style.Render(body)
+		if marker != "" {
+			out += " " + marker
+		}
+		return out
 	}
-	out := style.Render(body)
-	if marker != "" {
-		out += " " + marker
+	prefix := fmt.Sprintf("%s %s │ ", diffMarker, num)
+	body := styleSegment(prefix, style, selected) + wordSegments(content, changed[0], style, selected)
+	if marker != "" && !selected {
+		body += " " + marker
 	}
-	return out
+	return body
 }
 
 // threadMarker marks unresolved threads with a count and resolved ones with a

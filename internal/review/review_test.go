@@ -95,6 +95,30 @@ func TestAddRemoveAt(t *testing.T) {
 	}
 }
 
+func TestResolveAllMarksEveryThreadAndIsIdempotent(t *testing.T) {
+	var r Review
+	r.Add(NewComment("a.go", 1, "one"))
+	r.Add(NewComment("a.go", 2, "two"))
+	already := NewComment("b.go", 3, "already done")
+	already.Resolved = true
+	r.Add(already)
+
+	if n := r.ResolveAll(); n != 2 {
+		t.Fatalf("ResolveAll = %d, want 2", n)
+	}
+	if got := len(Unresolved(r)); got != 0 {
+		t.Errorf("unresolved after ResolveAll = %d, want 0", got)
+	}
+	for _, c := range r.Comments {
+		if !c.Resolved {
+			t.Errorf("comment %q left unresolved", c.Body)
+		}
+	}
+	if n := r.ResolveAll(); n != 0 {
+		t.Errorf("second ResolveAll = %d, want 0", n)
+	}
+}
+
 func TestSaveLoadRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nested", "review.json")
 	var r Review
