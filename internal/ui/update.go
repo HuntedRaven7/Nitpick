@@ -33,6 +33,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.loadErr = nil
 		m.fileIdx = 0
 		m.fileOffset = 0
+		m.commentOffset = 0
 		m.lineIdx = m.firstInterestingLine()
 		m.fileView = false
 		m.fileLines = nil
@@ -92,6 +93,23 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			m.status = "comments sent"
 		}
+		return m, nil
+
+	case tea.MouseWheelMsg:
+		// The wheel pages the comments pane during review; editing and the
+		// other screens keep their own input handling.
+		if m.screen != screenReview || m.loading || m.editing {
+			return m, nil
+		}
+		switch msg.Button {
+		case tea.MouseWheelUp:
+			m.commentOffset--
+		case tea.MouseWheelDown:
+			m.commentOffset++
+		default:
+			return m, nil
+		}
+		m.clampCommentOffset()
 		return m, nil
 
 	case tea.KeyPressMsg:
@@ -255,6 +273,14 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 		return m, nil
 	case "k", "up":
 		m.moveLine(-1)
+		return m, nil
+	case "J", "shift+j":
+		m.commentOffset++
+		m.clampCommentOffset()
+		return m, nil
+	case "K", "shift+k":
+		m.commentOffset--
+		m.clampCommentOffset()
 		return m, nil
 	case "g":
 		if m.fileView {
@@ -552,14 +578,17 @@ func (m *model) changeFile(delta int) {
 	}
 	m.fileIdx = (m.fileIdx + delta + files) % files
 	m.clampFileOffset()
+	m.commentOffset = 0
 	if m.fileView {
 		if m.loadFileLines() {
 			m.setFileContent()
 		}
+		m.ensureCommentVisible()
 		return
 	}
 	m.lineIdx = m.firstInterestingLine()
 	m.setDiffContent()
+	m.ensureCommentVisible()
 }
 
 func (m *model) openFileView() {
@@ -628,6 +657,7 @@ func (m *model) refreshView() {
 	} else {
 		m.setDiffContent()
 	}
+	m.ensureCommentVisible()
 }
 
 func (m *model) openEditor(newComment bool) tea.Cmd {
@@ -731,6 +761,16 @@ func (m *model) submitEditor() {
 
 // commentAtCursor returns the first thread pinned to the line under the cursor.
 func (m *model) commentAtCursor() (review.Comment, bool) {
+	c, ok := m.selectedComment()
+	if !ok {
+		m.status = "no comment on this line"
+	}
+	return c, ok
+}
+
+// selectedComment finds the thread at the cursor without writing status. It
+// is safe to call during navigation.
+func (m *model) selectedComment() (review.Comment, bool) {
 	f, ok := m.currentFile()
 	if !ok {
 		return review.Comment{}, false
@@ -750,10 +790,38 @@ func (m *model) commentAtCursor() (review.Comment, bool) {
 	}
 	at := m.review.At(f.Path, lineNo)
 	if len(at) == 0 {
-		m.status = "no comment on this line"
 		return review.Comment{}, false
 	}
 	return at[0], true
+}
+
+// clampCommentOffset keeps the pane from scrolling past its content and
+// re-clamps after a resize changes the live pane height.
+func (m *model) clampCommentOffset() {
+	lines := strings.Split(strings.TrimSuffix(m.commentsView(), "\n"), "\n")
+	maxOffset := max(0, len(lines)-m.innerHeight())
+	m.commentOffset = min(max(m.commentOffset, 0), maxOffset)
+}
+
+// ensureCommentVisible pages the comments pane so the thread pinned to the
+// cursor line stays in view while j/k move through a diff.
+func (m *model) ensureCommentVisible() {
+	c, ok := m.selectedComment()
+	if !ok {
+		return
+	}
+	_, starts := m.commentsLayout()
+	target, ok := starts[c.ID]
+	if !ok {
+		return
+	}
+	height := max(1, m.innerHeight())
+	if target < m.commentOffset {
+		m.commentOffset = target
+	} else if target >= m.commentOffset+height {
+		m.commentOffset = target - height + 1
+	}
+	m.clampCommentOffset()
 }
 
 func (m *model) toggleResolveAtCursor() {

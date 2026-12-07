@@ -113,9 +113,9 @@ func (m model) footerView() string {
 		hints = "j/k worktrees · enter review selected · q quit"
 	case screenReview:
 		if m.fileView {
-			hints = "j/k file lines · enter open file · esc back to diff · n/p files · c comment · r reply · v resolve · e edit · d delete · a actions · s send · q quit"
+			hints = "j/k file lines · J/K or wheel scroll comments · enter open file · esc back to diff · n/p files · c comment · r reply · v resolve · e edit · d delete · a actions · s send · q quit"
 		} else {
-			hints = "j/k diff lines · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · c comment · r reply · v resolve · e edit · d delete · a actions · s send · q quit"
+			hints = "j/k diff lines · J/K or wheel scroll comments · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · c comment · r reply · v resolve · e edit · d delete · a actions · s send · q quit"
 		}
 	case screenFileAction:
 		hints = "j/k move · enter run action · esc back · q quit"
@@ -203,7 +203,7 @@ func (m model) reviewView() string {
 	inner := m.innerHeight()
 	files := paneStyle.Width(side).Render(fitHeight(m.filesView(), inner, side-4))
 	diffPane := paneStyle.Render(fitHeight(m.vp.View(), inner, center))
-	notes := paneStyle.Width(comments).Render(fitHeight(m.commentsView(), inner, comments-4))
+	notes := paneStyle.Width(comments).Render(fitHeight(m.scrollComments(inner), inner, comments-4))
 	return lipgloss.JoinHorizontal(lipgloss.Top, files, diffPane, notes)
 }
 
@@ -273,13 +273,18 @@ func (m model) filesView() string {
 	return b.String()
 }
 
-func (m model) commentsView() string {
+// commentsLayout renders the comments pane and returns the line where each
+// thread starts. Navigation uses those offsets to keep the selected thread in
+// view without re-deriving the rendering rules.
+func (m model) commentsLayout() (string, map[string]int) {
 	var b strings.Builder
 	b.WriteString(titleStyle.Render("COMMENTS") + "\n\n")
+	line := 2 // the title and the blank line below it
+	starts := make(map[string]int)
 	f, ok := m.currentFile()
 	if !ok {
 		b.WriteString(dimStyle.Render("No file selected."))
-		return b.String()
+		return b.String(), starts
 	}
 	count := 0
 	for _, c := range m.review.Comments {
@@ -287,6 +292,7 @@ func (m model) commentsView() string {
 			continue
 		}
 		count++
+		starts[c.ID] = line
 		bodyStyle := commentStyle
 		if c.Resolved {
 			bodyStyle = dimStyle
@@ -296,15 +302,33 @@ func (m model) commentsView() string {
 			state = " ✓ resolved"
 		}
 		fmt.Fprintf(&b, "%s %s%s\n%s%s\n", commentStyle.Render(fmt.Sprintf("L%d", c.Line)), accentStyle.Render(c.File), state, bodyStyle.Render(truncate(c.Body, 30)), threadMarker([]review.Comment{c}))
+		line += 2
 		for _, reply := range c.Replies {
 			fmt.Fprintf(&b, "   %s\n", dimStyle.Render("↳ "+truncate(reply.Body, 26)))
+			line++
 		}
 		b.WriteString("\n")
+		line++
 	}
 	if count == 0 {
 		b.WriteString(dimStyle.Render("None on this file. Press c on a line to add one."))
 	}
-	return b.String()
+	return b.String(), starts
+}
+
+func (m model) commentsView() string {
+	text, _ := m.commentsLayout()
+	return text
+}
+
+// scrollComments applies the pane offset before fitHeight caps the result to
+// the live pane height, so long threads can be paged through.
+func (m model) scrollComments(height int) string {
+	lines := strings.Split(strings.TrimSuffix(m.commentsView(), "\n"), "\n")
+	maxOffset := max(0, len(lines)-height)
+	start := min(max(m.commentOffset, 0), maxOffset)
+	end := min(len(lines), start+height)
+	return strings.Join(lines[start:end], "\n")
 }
 
 func (m model) editorOverlay() string {
