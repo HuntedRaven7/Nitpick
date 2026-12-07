@@ -2,11 +2,13 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -68,10 +70,55 @@ func TestPiSessionsIn(t *testing.T) {
 	}
 }
 
+func TestContinueSessionsIn(t *testing.T) {
+	root := t.TempDir()
+	base := t.TempDir()
+	writeSession(t, filepath.Join(base, "sessions.json"), `[{"sessionId":"cn-1","title":"Fix the parser","dateCreated":"2026-01-02T03:04:05Z","workspaceDirectory":"`+root+`"},{"sessionId":"cn-2","title":"Other repo","dateCreated":"2026-01-02T03:04:05Z","workspaceDirectory":"`+t.TempDir()+`"}]`)
+	writeSession(t, filepath.Join(base, "cn-1.json"), `{"sessionId":"cn-1","title":"Fix the parser","workspaceDirectory":"`+root+`","history":[{"message":{"role":"user","content":[{"type":"text","text":"please fix the parser"}]}}]}`)
+	writeSession(t, filepath.Join(base, "cn-2.json"), `{"sessionId":"cn-2","title":"Other repo","workspaceDirectory":"`+t.TempDir()+`","history":[]}`)
+	writeSession(t, filepath.Join(base, "cn-3.json"), `{"workspaceDirectory":"`+root+`","history":[{"message":{"role":"user","content":"why this loop?"}}]}`)
+
+	sessions, err := continueSessionsIn(base, root)
+	if err != nil || len(sessions) != 2 {
+		t.Fatalf("got %v, %v", sessions, err)
+	}
+	byID := map[string]Session{}
+	for _, session := range sessions {
+		byID[session.ID] = session
+	}
+	first := byID["cn-1"]
+	if first.ID != "cn-1" || first.Title != "Fix the parser" || first.Directory != root || first.UpdatedAt.Year() != 2026 {
+		t.Errorf("session = %+v", first)
+	}
+	fallback := byID["cn-3"]
+	if fallback.ID != "cn-3" || fallback.Title != "why this loop?" || fallback.UpdatedAt.IsZero() {
+		t.Errorf("session = %+v", fallback)
+	}
+}
+
+func TestContinueListSessionsUsesGlobalDir(t *testing.T) {
+	global := t.TempDir()
+	t.Setenv("CONTINUE_GLOBAL_DIR", global)
+	root := t.TempDir()
+	base := filepath.Join(global, "sessions")
+	writeSession(t, filepath.Join(base, "cn-4.json"), `{"sessionId":"cn-4","title":"From global dir","workspaceDirectory":"`+root+`","history":[]}`)
+
+	h, ok := ByID("continue")
+	if !ok {
+		t.Fatal("continue is not registered in agent.All")
+	}
+	sessions, err := h.ListSessions(root)
+	if err != nil || len(sessions) != 1 || sessions[0].ID != "cn-4" {
+		t.Fatalf("got %v, %v", sessions, err)
+	}
+}
+
 func TestMissingSessionDirIsEmpty(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "nope")
 	for _, check := range []func(string, string) ([]Session, error){
-		claudeSessionsIn, codexSessionsIn, piSessionsIn,
+		claudeSessionsIn, codexSessionsIn, piSessionsIn, copilotSessionsIn,
+		claudeSessionsIn, codexSessionsIn, piSessionsIn, continueSessionsIn,
+		claudeSessionsIn, codexSessionsIn, piSessionsIn, cursorSessionsIn,
 	} {
 		sessions, err := check(missing, t.TempDir())
 		if err != nil || len(sessions) != 0 {
@@ -101,6 +148,50 @@ func TestOpencodeListSessions(t *testing.T) {
 	}
 	if sessions[0].ID != "ses_1" || sessions[0].Title != "Fix parser" {
 		t.Errorf("session = %+v", sessions[0])
+	}
+}
+
+func TestClineListSessions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fixture")
+	}
+	root := t.TempDir()
+	other := t.TempDir()
+	bin := t.TempDir()
+	payload := fmt.Sprintf(`[
+{"sessionId":"cline-1","cwd":%q,"workspaceRoot":%q,"prompt":"fix the parser","updatedAt":"2026-01-02T03:04:05Z","metadata":{"title":"Fix parser"}},
+{"sessionId":"cline-2","cwd":%q,"workspaceRoot":%q,"prompt":"explain this","updatedAt":"2026-01-03T03:04:05Z","title":"Inferred title"},
+{"sessionId":"cline-3","cwd":%q,"workspaceRoot":%q,"prompt":"a long prompt to fall back on","updatedAt":"2026-01-01T03:04:05Z"},
+{"sessionId":"cline-other","cwd":%q,"workspaceRoot":%q,"prompt":"not this repo","updatedAt":"2026-01-04T03:04:05Z"}
+]`, root, root, filepath.Join(root, "sub"), root, root, root, other, other)
+	if err := os.WriteFile(filepath.Join(bin, "history.json"), []byte(payload), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\ncat " + filepath.Join(bin, "history.json") + "\n"
+	if err := os.WriteFile(filepath.Join(bin, "cline"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	if !(Cline{}).Detect() {
+		t.Fatal("cline should be detected")
+	}
+	sessions, err := (Cline{}).ListSessions(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Session{
+		{ID: "cline-2", Title: "Inferred title", Directory: filepath.Join(root, "sub"), UpdatedAt: time.Date(2026, 1, 3, 3, 4, 5, 0, time.UTC)},
+		{ID: "cline-1", Title: "Fix parser", Directory: root, UpdatedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)},
+		{ID: "cline-3", Title: "a long prompt to fall back on", Directory: root, UpdatedAt: time.Date(2026, 1, 1, 3, 4, 5, 0, time.UTC)},
+	}
+	if len(sessions) != len(want) {
+		t.Fatalf("got %d sessions: %+v", len(sessions), sessions)
+	}
+	for i := range want {
+		if sessions[i] != want[i] {
+			t.Errorf("session %d = %+v, want %+v", i, sessions[i], want[i])
+		}
 	}
 }
 
