@@ -378,7 +378,7 @@ func keyText(key string) string {
 // until a file filter is active, the way j/k/q do in the session picker.
 func reviewCommandKey(text string) bool {
 	switch text {
-	case "j", "k", "J", "K", "g", "G", "n", "p", "c", "e", "r", "v", "V", "d", "a", "s", "t", "N", "D", "w", "P":
+	case "j", "k", "J", "K", "g", "G", "n", "p", "c", "e", "r", "v", "V", "d", "a", "s", "t", "N", "D", "w", "P", "E":
 		return true
 	}
 	return false
@@ -512,6 +512,8 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 		return m, m.beginSend()
 	case "P", "shift+p":
 		return m, m.beginPublish()
+	case "E", "shift+e":
+		return m, m.beginExport()
 	}
 	var cmd tea.Cmd
 	m.vp, cmd = m.vp.Update(msg)
@@ -680,6 +682,7 @@ func (m *model) updateSession(msg tea.KeyPressMsg, key string) (tea.Model, tea.C
 			return m, cmd
 		}
 		m.chosen = h
+		m.rememberSession(h.ID(), item.id)
 		prompt := review.Format(m.review, m.diff, m.repoName)
 		if m.dryRun {
 			m.result = sendResultMsg{harness: m.chosen.Name(), session: item.desc, prompt: prompt}
@@ -705,6 +708,7 @@ func (m *model) updateSessionID(key string) (tea.Model, tea.Cmd) {
 			m.status = "no session ID entered"
 			return m, nil
 		}
+		m.rememberSession(m.chosen.ID(), id)
 		prompt := review.Format(m.review, m.diff, m.repoName)
 		if m.dryRun {
 			m.result = sendResultMsg{harness: m.chosen.Name(), session: sessionTitle(id), prompt: prompt}
@@ -1501,6 +1505,24 @@ func (m *model) beginPublish() tea.Cmd {
 	return publishCmd(m.repoRoot, selector, comments)
 }
 
+// beginExport writes the unresolved threads to the deterministic export files.
+// The local draft is never written, so exporting is safe at any point in a
+// review.
+func (m *model) beginExport() tea.Cmd {
+	threads := review.Unresolved(m.review)
+	if len(threads) == 0 {
+		m.status = "no unresolved comments to export"
+		return nil
+	}
+	mdPath, patchPath, err := review.Export(m.repoRoot, m.review)
+	if err != nil {
+		m.status = fmt.Sprintf("could not export review: %v", err)
+		return nil
+	}
+	m.status = fmt.Sprintf("exported %d comment(s) to %s and %s", len(threads), filepath.Base(mdPath), filepath.Base(patchPath))
+	return nil
+}
+
 func (m *model) buildSessionItems() {
 	title := "Choose a session"
 	query := strings.ToLower(strings.TrimSpace(m.sessionFilter))
@@ -1510,14 +1532,17 @@ func (m *model) buildSessionItems() {
 	m.sessionList.Title = title
 
 	var items []list.Item
-	if query == "" {
-		for _, h := range agent.Detected() {
-			items = append(items, choice{
-				title:   fmt.Sprintf("%s ＋ New session", h.Icon()),
-				desc:    h.Name() + " · start a fresh conversation with these comments",
-				agentID: h.ID(),
-			})
+	var favorites [][]list.Item
+	if len(m.favorites) > 0 {
+		favorites = make([][]list.Item, len(m.favorites))
+	}
+	var rest []list.Item
+	preselect := -1
+	appendItem := func(c choice) {
+		if m.isLastUsed(c) {
+			preselect = len(items)
 		}
+		items = append(items, c)
 	}
 	for _, s := range m.sessions {
 		if query != "" && !strings.Contains(strings.ToLower(s.Title), query) && !strings.Contains(strings.ToLower(s.ID), query) {
@@ -1538,15 +1563,39 @@ func (m *model) buildSessionItems() {
 		if len(id) > 18 {
 			id = id[:18] + "…"
 		}
-		items = append(items, choice{
+		c := choice{
 			title:   fmt.Sprintf("%s %s", h.Icon(), s.Title),
 			desc:    id + " · " + h.Name() + " · " + s.UpdatedAt.Format("Jan 2 15:04"),
 			id:      s.ID,
 			agentID: h.ID(),
-		})
+		}
+		if rank := favoriteRank(c, m.favorites); rank >= 0 {
+			favorites[rank] = append(favorites[rank], c)
+		} else {
+			rest = append(rest, c)
+		}
+	}
+	for _, group := range favorites {
+		for _, item := range group {
+			appendItem(item.(choice))
+		}
+	}
+	if query == "" {
+		for _, h := range agent.Detected() {
+			appendItem(choice{
+				title:   fmt.Sprintf("%s ＋ New session", h.Icon()),
+				desc:    h.Name() + " · start a fresh conversation with these comments",
+				agentID: h.ID(),
+			})
+		}
+	}
+	for _, item := range rest {
+		appendItem(item.(choice))
 	}
 	m.sessionList.SetItems(items)
-	if m.defaultAgent != "" {
+	if query == "" && preselect >= 0 {
+		m.sessionList.Select(preselect)
+	} else if m.defaultAgent != "" {
 		for i, item := range items {
 			if c, ok := item.(choice); ok && c.agentID == m.defaultAgent {
 				m.sessionList.Select(i)

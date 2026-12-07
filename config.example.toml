@@ -1,0 +1,32 @@
+# Example Nitpick configuration.
+# Copy to $XDG_CONFIG_HOME/nitpick/config.toml (or ~/.config/nitpick/config.toml)
+# and edit. A missing file is fine; Nitpick uses its built-in defaults.
+
+[defaults]
+source = "working-tree"   # working-tree, staged, ref, or pr
+ref = "main"              # used when source is "ref"
+agent = "claude"          # preselect this agent's sessions
+
+[[templates]]
+label = "ask why"
+body = "Why is this needed? Please explain the reasoning here."
+
+[agents.claude]
+icon = "C"
+session_dir = "/home/me/.claude/projects"
+permission_mode = "acceptEdits"
+
+# Opt in to remembering the last session you sent comments to. When true,
+# that agent and session are preselected on the next run. The choice is stored
+# only in this repository's gitignored .nitpick/ directory, never in the
+# shared config. Off by default; with it off, nothing is recorded.
+# remember_last_used = true
+
+# Pin session IDs you use often. Favorites are listed at the top of the
+# session picker in the order given. Each entry is "<agent-id>/<session-id>",
+# where the agent ID is the one shown in the picker (claude, opencode, ...).
+# Entries that no longer match a session are ignored. Empty by default.
+# favorites = [
+#   "claude/4f2a1b9c",
+#   "opencode/9d8e7f6a",
+# ]
