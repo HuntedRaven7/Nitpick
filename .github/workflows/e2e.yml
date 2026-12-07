@@ -1,4 +1,4 @@
-name: CI
+name: End-to-end
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
   pull_request:
 
 jobs:
-  check:
+  e2e:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -14,15 +14,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Format
-        run: make fmt-check
-      - name: Vet
-        run: make vet
-      - name: Unit tests
-        run: make test
-      - name: Race tests
-        run: make test-race
       - name: Build
         run: make build
-      - name: End-to-end smoke test
+      - name: PTY smoke test
         run: ./scripts/e2e.sh
