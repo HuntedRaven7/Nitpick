@@ -12,10 +12,10 @@ import (
 // `cline --id <session-id> <prompt>`.
 type Cline struct{}
 
-func (Cline) ID() string    { return "cline" }
-func (Cline) Name() string  { return "Cline" }
-func (Cline) Icon() string  { return icon("cline", baseIconCline) }
-func (Cline) Detect() bool  { return onPath("cline") }
+func (Cline) ID() string   { return "cline" }
+func (Cline) Name() string { return "Cline" }
+func (Cline) Icon() string { return icon("cline", baseIconCline) }
+func (Cline) Detect() bool { return onPath("cline") }
 
 type clineSession struct {
 	SessionID     string `json:"sessionId"`
