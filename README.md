@@ -204,9 +204,12 @@ The Release workflow runs GoReleaser and publishes archives and checksums for
 Linux and macOS on amd64 and arm64. It also writes the cask into `Casks/` in
 this repository, which makes the repository a Homebrew tap:
 
+The cask lives in this repository, so tap it by URL (Homebrew otherwise
+looks for a repo named `homebrew-nitpick`):
+
 ```
-brew tap HuntedRaven7/Nitpick
-brew install --cask HuntedRaven7/Nitpick/nitpick
+brew tap HuntedRaven7/nitpick https://github.com/HuntedRaven7/Nitpick.git
+brew install --cask HuntedRaven7/nitpick/nitpick
 ```
 
 A Nightly workflow runs daily at 05:17 UTC and on manual dispatch. It builds a
