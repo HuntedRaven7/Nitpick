@@ -133,3 +133,27 @@ func TestFileFilterArrowNavigation(t *testing.T) {
 		t.Fatalf("selected after wrap = %q, want first match", got)
 	}
 }
+
+func TestFileFilterMouseClickSelectsVisibleFile(t *testing.T) {
+	m := reviewWithFiles(t)
+	m = typeFileFilter(m, "/docs")
+
+	// The filtered list shows one file; its first row must select that file.
+	m = send(m, reviewClick(m, clickFiles, 2))
+	if got := selectedPath(m); got != "docs/readme.md" {
+		t.Fatalf("click selected %q, want docs/readme.md", got)
+	}
+}
+
+func TestFileFilterSurvivesDiffReload(t *testing.T) {
+	m := reviewWithFiles(t)
+	m = typeFileFilter(m, "/docs")
+	m = send(m, diffLoadedMsg{diff: diffx.Parse(fileFilterDiff)})
+
+	if m.fileFilter != "/docs" {
+		t.Fatalf("filter after reload = %q, want /docs", m.fileFilter)
+	}
+	if got := selectedPath(m); got != "docs/readme.md" {
+		t.Fatalf("selected after reload = %q, want docs/readme.md", got)
+	}
+}
