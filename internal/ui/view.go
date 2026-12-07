@@ -37,7 +37,6 @@ func (m *model) render() string {
 	}
 	header := m.headerView()
 	footer := m.footerView()
-	bodyH := max(4, m.height-4)
 
 	var body string
 	if m.loading {
@@ -56,8 +55,7 @@ func (m *model) render() string {
 		case screenSessionID:
 			body = m.sessionIDView()
 		case screenSending:
-			body = lipgloss.Place(m.width, bodyH, lipgloss.Center, lipgloss.Center,
-				accentStyle.Render("Sending comments to "+m.chosen.Name()+"…"))
+			body = m.sendingView()
 		case screenDone:
 			body = m.doneView()
 		}
@@ -275,6 +273,26 @@ func (m model) editorOverlay() string {
 	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
 }
 
+// sendingView shows the agent's output as it arrives, keeping the tail in view.
+func (m model) sendingView() string {
+	lines := strings.Split(strings.TrimSuffix(m.streamOutput, "\n"), "\n")
+	if m.streamOutput == "" {
+		lines = []string{"Waiting for output…"}
+	}
+	if len(lines) > 12 {
+		lines = lines[len(lines)-12:]
+	}
+	width := max(12, m.width-6)
+	for i, line := range lines {
+		lines[i] = truncate(line, width)
+	}
+	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left,
+		titleStyle.Render(m.result.harness+" is working…"),
+		"",
+		strings.Join(lines, "\n")))
+	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
+}
+
 func (m model) doneView() string {
 	headline := accentStyle.Render("Comments sent")
 	if m.result.err != nil {
@@ -289,7 +307,18 @@ func (m model) doneView() string {
 		lines = append(lines[:18], dimStyle.Render("… (truncated)"))
 	}
 	preview := paneStyle.Render(strings.Join(lines, "\n"))
-	return lipgloss.JoinVertical(lipgloss.Left, headline, "", meta, "", preview)
+	parts := []string{headline, "", meta, ""}
+	if strings.TrimSpace(m.streamOutput) != "" {
+		out := strings.Split(strings.TrimSuffix(m.streamOutput, "\n"), "\n")
+		if len(out) > 8 {
+			out = out[len(out)-8:]
+		}
+		for i, line := range out {
+			out[i] = truncate(line, max(12, m.width-6))
+		}
+		parts = append(parts, dimStyle.Render("agent output"), paneStyle.Render(strings.Join(out, "\n")), "")
+	}
+	return lipgloss.JoinVertical(lipgloss.Left, append(parts, preview)...)
 }
 
 func (m *model) setDiffContent() {

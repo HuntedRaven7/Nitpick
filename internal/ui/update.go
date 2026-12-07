@@ -57,8 +57,24 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
-	case sendResultMsg:
-		m.result = msg
+	case sendStartedMsg:
+		if msg.err != nil {
+			m.result.err = msg.err
+			m.screen = screenDone
+			m.status = "delivery failed"
+			return m, nil
+		}
+		m.stream = msg.stream
+		return m, readLineCmd(m.stream)
+
+	case streamLineMsg:
+		m.streamOutput += msg.line
+		m.status = "streaming from " + m.result.harness + "…"
+		return m, readLineCmd(m.stream)
+
+	case streamDoneMsg:
+		m.stream = nil
+		m.result.err = msg.err
 		m.screen = screenDone
 		if msg.err != nil {
 			m.status = "delivery failed"
@@ -302,9 +318,7 @@ func (m *model) updateSession(msg tea.KeyPressMsg, key string) (tea.Model, tea.C
 			m.status = "dry run — nothing was sent"
 			return m, nil
 		}
-		m.screen = screenSending
-		m.status = "sending to " + m.chosen.Name() + "…"
-		return m, sendCmd(m.chosen, m.repoRoot, item.id, prompt)
+		return m, m.beginDelivery(item.id, item.desc, prompt)
 	}
 	return m, cmd
 }
@@ -328,9 +342,7 @@ func (m *model) updateSessionID(key string) (tea.Model, tea.Cmd) {
 			m.status = "dry run — nothing was sent"
 			return m, nil
 		}
-		m.screen = screenSending
-		m.status = "sending to " + m.chosen.Name() + "…"
-		return m, sendCmd(m.chosen, m.repoRoot, id, prompt)
+		return m, m.beginDelivery(id, sessionTitle(id), prompt)
 	case "esc":
 		m.screen = screenSession
 		return m, nil
@@ -586,6 +598,16 @@ func (m *model) deleteAtCursor() {
 	m.saveDraft()
 	m.refreshView()
 	m.status = "comment deleted"
+}
+
+// beginDelivery records the summary before starting, so an early failure and
+// the streamed view both have the same metadata.
+func (m *model) beginDelivery(sessionID, sessionLabel, prompt string) tea.Cmd {
+	m.result = sendResultMsg{harness: m.chosen.Name(), session: sessionLabel, prompt: prompt}
+	m.streamOutput = ""
+	m.screen = screenSending
+	m.status = "streaming from " + m.chosen.Name() + "…"
+	return startSendCmd(m.chosen, m.repoRoot, sessionID, prompt)
 }
 
 func (m *model) beginSend() tea.Cmd {

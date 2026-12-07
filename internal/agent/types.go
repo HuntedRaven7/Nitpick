@@ -24,4 +24,5 @@ type Harness interface {
 	Detect() bool // binary present on PATH
 	ListSessions(repoRoot string) ([]Session, error)
 	Send(ctx context.Context, repoRoot, sessionID, prompt string) error
+	SendStream(ctx context.Context, repoRoot, sessionID, prompt string) (*Stream, error)
 }

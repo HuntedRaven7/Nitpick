@@ -67,12 +67,11 @@ func TestUnifiedSessionPicker(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("selecting a session produced no send command")
 	}
-	result, ok := cmd().(sendResultMsg)
-	if !ok {
-		t.Fatalf("send command returned %T", cmd())
+	if cmd == nil {
+		t.Fatal("selecting a session produced no send command")
 	}
-	if result.harness != "claude" || !strings.Contains(result.session, "claude-1") {
-		t.Errorf("sent to %q / %q, want claude / claude-1", result.harness, result.session)
+	if m.result.harness != "claude" || !strings.Contains(m.result.session, "claude-1") {
+		t.Errorf("sent to %q / %q, want claude / claude-1", m.result.harness, m.result.session)
 	}
 }
 
@@ -115,12 +114,11 @@ func TestManualSessionIDUsesHighlightedAgent(t *testing.T) {
 	if m.screen != screenSending {
 		t.Fatalf("screen = %v, status = %q", m.screen, m.status)
 	}
-	result, ok := cmd().(sendResultMsg)
-	if !ok {
-		t.Fatalf("send command returned %T", cmd())
+	if cmd == nil {
+		t.Fatal("no send command returned")
 	}
-	if result.harness != "codex" || !strings.Contains(result.session, "manual-42") {
-		t.Errorf("sent to %q / %q, want codex / manual-42", result.harness, result.session)
+	if m.result.harness != "codex" || !strings.Contains(m.result.session, "manual-42") {
+		t.Errorf("sent to %q / %q, want codex / manual-42", m.result.harness, m.result.session)
 	}
 }
 

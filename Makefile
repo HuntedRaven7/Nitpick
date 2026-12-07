@@ -1,4 +1,5 @@
 GO      ?= go
+GORELEASER ?= goreleaser
 BINARY  ?= nitpick
 BIN_DIR ?= bin
 PACKAGE ?= ./cmd/nitpick
@@ -6,7 +7,7 @@ ARGS    ?=
 
 BUILD_FLAGS := -trimpath -ldflags '-s -w'
 
-.PHONY: all build check test test-race vet fmt fmt-check tidy install run clean help
+.PHONY: all build check test test-race vet fmt fmt-check tidy install run release nightly clean help
 
 all: build ## Build the binary (default).
 
@@ -44,6 +45,12 @@ install: ## Install nitpick into GOPATH/bin.
 
 run: ## Run from source, e.g. make run ARGS="--dry-run".
 	$(GO) run $(PACKAGE) $(ARGS)
+
+release: ## Build and publish a stable release from a pushed tag.
+	$(GORELEASER) release --clean
+
+nightly: ## Build a local nightly snapshot.
+	$(GORELEASER) release --snapshot --clean --skip=homebrew
 
 clean: ## Remove the bin directory.
 	rm -rf $(BIN_DIR)
