@@ -22,7 +22,8 @@ var All = []Harness{
 	Windsurf{},
 }
 
-// Detected returns the harnesses whose binary is on PATH.
+// Detected returns the harnesses whose binary is on PATH, plus installed
+// plugins whose command resolves.
 func Detected() []Harness {
 	var out []Harness
 	for _, h := range All {
@@ -30,12 +31,30 @@ func Detected() []Harness {
 			out = append(out, h)
 		}
 	}
+	for _, h := range pluginHarnesses() {
+		if h.Detect() {
+			out = append(out, h)
+		}
+	}
 	return out
 }
 
-// ByID finds a supported harness by its stable ID.
-func ByID(id string) (Harness, bool) {
+// builtInByID finds one of the compiled-in harnesses by its stable ID.
+func builtInByID(id string) (Harness, bool) {
 	for _, h := range All {
+		if h.ID() == id {
+			return h, true
+		}
+	}
+	return nil, false
+}
+
+// ByID finds a supported harness or an installed plugin by its stable ID.
+func ByID(id string) (Harness, bool) {
+	if h, ok := builtInByID(id); ok {
+		return h, true
+	}
+	for _, h := range pluginHarnesses() {
 		if h.ID() == id {
 			return h, true
 		}

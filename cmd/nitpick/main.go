@@ -10,6 +10,7 @@ import (
 
 	"github.com/HuntedRaven7/nitpick/internal/config"
 	"github.com/HuntedRaven7/nitpick/internal/gitx"
+	"github.com/HuntedRaven7/nitpick/internal/plugin"
 	"github.com/HuntedRaven7/nitpick/internal/review"
 	"github.com/HuntedRaven7/nitpick/internal/ui"
 )
@@ -21,7 +22,28 @@ func main() {
 	reviewFlag := flag.String("review", "", "path to the saved review draft")
 	configFlag := flag.String("config", config.DefaultPath(), "path to the TOML config file")
 	dryRun := flag.Bool("dry-run", false, "build the prompt but do not send it to an agent")
+	addPlugin := flag.String("add-plugin", "", "install an agent plugin from a local git repository")
+	listPlugins := flag.Bool("list-plugins", false, "list installed agent plugins")
+	removePlugin := flag.String("remove-plugin", "", "remove an installed agent plugin by ID")
 	flag.Parse()
+
+	pluginActions := 0
+	if *addPlugin != "" {
+		pluginActions++
+	}
+	if *listPlugins {
+		pluginActions++
+	}
+	if *removePlugin != "" {
+		pluginActions++
+	}
+	if pluginActions > 0 {
+		if pluginActions > 1 {
+			fail(fmt.Errorf("--add-plugin, --list-plugins and --remove-plugin are mutually exclusive"))
+		}
+		pluginCommand(*addPlugin, *listPlugins, *removePlugin)
+		return
+	}
 
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -89,6 +111,36 @@ func main() {
 	p := tea.NewProgram(m)
 	if _, err := p.Run(); err != nil {
 		fail(err)
+	}
+}
+
+// pluginCommand handles plugin management before repo-root resolution, so
+// plugins can be installed outside a checkout.
+func pluginCommand(add string, list bool, remove string) {
+	switch {
+	case add != "":
+		p, err := plugin.Install(add)
+		if err != nil {
+			fail(err)
+		}
+		fmt.Printf("installed plugin %s (%s)\n", p.ID, p.Name)
+	case list:
+		installed, err := plugin.Installed()
+		if err != nil {
+			fail(err)
+		}
+		if len(installed) == 0 {
+			fmt.Println("no plugins installed")
+			return
+		}
+		for _, p := range installed {
+			fmt.Printf("%s\t%s\t%s\n", p.ID, p.Name, p.Command)
+		}
+	case remove != "":
+		if err := plugin.Remove(remove); err != nil {
+			fail(err)
+		}
+		fmt.Printf("removed plugin %s\n", remove)
 	}
 }
 

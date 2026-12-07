@@ -138,10 +138,10 @@ type model struct {
 	templateIdx    int
 	templates      []review.Template
 	defaultAgent   string
-	externalEditor string
 	editFile       string
 	editLine       int
 	editContent    string
+	externalEditor string
 	editID         string
 	replyID        string
 
