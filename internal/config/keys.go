@@ -36,6 +36,9 @@ const (
 	ActionPublish        = "publish"
 	ActionTemplates      = "templates"
 	ActionSubmit         = "submit"
+	ActionEditor         = "editor"
+	ActionExport         = "export"
+	ActionWatch          = "watch"
 )
 
 // keySpec holds an action's built-in key and the alternate keystrokes the UI
@@ -75,6 +78,9 @@ var keySpecs = map[string]keySpec{
 	ActionPublish:        {key: "shift+p"},
 	ActionTemplates:      {key: "ctrl+t"},
 	ActionSubmit:         {key: "ctrl+s"},
+	ActionEditor:         {key: "shift+e"},
+	ActionExport:         {key: "shift+x"},
+	ActionWatch:          {key: "t"},
 }
 
 // Controls that the UI always handles itself and that no action may claim.

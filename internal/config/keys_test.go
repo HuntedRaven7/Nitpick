@@ -23,6 +23,22 @@ func TestResolveKeyMapKeepsUnsetDefaults(t *testing.T) {
 	}
 }
 
+func TestNewerDefaultKeys(t *testing.T) {
+	keys := DefaultKeyMap()
+	for _, tc := range []struct{ action, key, display string }{
+		{ActionEditor, "shift+e", "E"},
+		{ActionExport, "shift+x", "X"},
+		{ActionWatch, "t", "t"},
+	} {
+		if got := keys.Key(tc.action); got != tc.key {
+			t.Errorf("%s key = %q, want %q", tc.action, got, tc.key)
+		}
+		if got := keys.Display(tc.action); got != tc.display {
+			t.Errorf("%s display = %q, want %q", tc.action, got, tc.display)
+		}
+	}
+}
+
 func TestResolveKeyMapAcceptsEquivalentShiftNotation(t *testing.T) {
 	keys, err := ResolveKeyMap(map[string]string{ActionCommentDown: "J"})
 	if err != nil {

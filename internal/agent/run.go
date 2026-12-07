@@ -48,17 +48,44 @@ func brewBinDirs() []string {
 	return dirs
 }
 
-// harnessCmd builds a delivery command. Stdin is deliberately left nil: Go
-// connects a nil Stdin to os.DevNull, so an agent CLI can never wait for input
-// from the TUI's terminal.
+// commandAt builds a command for an already resolved binary. A nil stdin is
+// connected to os.DevNull so a delivery never waits for terminal input;
+// plugins pass a reader to carry the review prompt.
+func commandAt(ctx context.Context, dir string, stdin io.Reader, bin string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Dir = dir
+	cmd.Stdin = stdin
+	return cmd
+}
+
+// harnessCmd builds a delivery command for a binary on PATH, with no stdin.
 func harnessCmd(ctx context.Context, dir string, args ...string) (*exec.Cmd, error) {
 	bin := resolveBinary(args[0])
 	if bin == "" {
 		return nil, fmt.Errorf("%s not found on PATH or in a Homebrew prefix", args[0])
 	}
-	cmd := exec.CommandContext(ctx, bin, args[1:]...)
-	cmd.Dir = dir
-	return cmd, nil
+	return commandAt(ctx, dir, nil, bin, args[1:]...), nil
+}
+
+// runCommand executes a resolved binary and returns its combined output.
+func runCommand(ctx context.Context, dir, label string, stdin io.Reader, bin string, args ...string) (string, error) {
+	return runCmd(commandAt(ctx, dir, stdin, bin, args...), label, args)
+}
+
+func runCmd(cmd *exec.Cmd, label string, args []string) (string, error) {
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return "", commandError(label, args, out, err)
+	}
+	return string(out), nil
+}
+
+func commandError(label string, args []string, out []byte, err error) error {
+	detail := strings.TrimSpace(string(out))
+	if detail == "" {
+		return fmt.Errorf("%s %s: %w", label, strings.Join(args, " "), err)
+	}
+	return fmt.Errorf("%s %s: %s: %w", label, strings.Join(args, " "), detail, err)
 }
 
 // runHarness executes an agent CLI in the repository with no interactive
@@ -68,15 +95,7 @@ func runHarness(ctx context.Context, dir string, args ...string) (string, error)
 	if err != nil {
 		return "", err
 	}
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		detail := strings.TrimSpace(string(out))
-		if detail == "" {
-			return "", fmt.Errorf("%s %s: %w", args[0], strings.Join(args[1:], " "), err)
-		}
-		return "", fmt.Errorf("%s %s: %s: %w", args[0], strings.Join(args[1:], " "), detail, err)
-	}
-	return string(out), nil
+	return runCmd(cmd, args[0], args[1:])
 }
 
 // Stream is a running delivery whose combined stdout and stderr are read as
@@ -96,6 +115,15 @@ func runHarnessStream(ctx context.Context, dir string, args ...string) (*Stream,
 	if err != nil {
 		return nil, err
 	}
+	return streamCmd(cmd, args[0], args[1:])
+}
+
+// streamCommand starts a resolved binary with both output streams on one pipe.
+func streamCommand(ctx context.Context, dir, label string, stdin io.Reader, bin string, args ...string) (*Stream, error) {
+	return streamCmd(commandAt(ctx, dir, stdin, bin, args...), label, args)
+}
+
+func streamCmd(cmd *exec.Cmd, label string, args []string) (*Stream, error) {
 	pr, pw, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -105,11 +133,11 @@ func runHarnessStream(ctx context.Context, dir string, args ...string) (*Stream,
 	if err := cmd.Start(); err != nil {
 		pr.Close()
 		pw.Close()
-		return nil, fmt.Errorf("%s %s: %w", args[0], strings.Join(args[1:], " "), err)
+		return nil, fmt.Errorf("%s %s: %w", label, strings.Join(args, " "), err)
 	}
 	// Closing the parent's descriptor lets the reader see EOF on child exit.
 	pw.Close()
-	return &Stream{cmd: cmd, pr: pr, br: bufio.NewReader(pr), args: args}, nil
+	return &Stream{cmd: cmd, pr: pr, br: bufio.NewReader(pr), args: append([]string{label}, args...)}, nil
 }
 
 // ReadLine returns the next output line, including its trailing newline.

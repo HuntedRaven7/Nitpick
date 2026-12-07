@@ -29,26 +29,54 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case diffLoadedMsg:
 		m.loading = false
+		if msg.watch && (!m.watch || msg.seq != m.watchSeq) {
+			return m, nil
+		}
+		var next tea.Cmd
+		if msg.watch && m.watch {
+			next = m.watchTickCmd(msg.seq)
+		}
 		if msg.err != nil {
 			m.loadErr = msg.err
 			m.status = msg.err.Error()
-			return m, nil
+			return m, next
+		}
+		if msg.watch && msg.raw == m.diffRaw {
+			return m, next // same diff: keep cursor, offsets and status untouched
+		}
+		var anchor diffAnchor
+		if msg.watch {
+			anchor = m.diffAnchor()
 		}
 		m.diff = msg.diff
+		m.diffRaw = msg.raw
 		m.loadErr = nil
-		m.fileIdx = 0
-		if files := m.visibleFiles(); len(files) > 0 {
-			m.fileIdx = files[0]
+		if msg.watch {
+			m.restoreDiffAnchor(anchor)
+			m.refreshView()
+		} else {
+			m.resetFilePosition()
+			m.fileOffset = 0
+			m.commentOffset = 0
+			m.fileView = false
+			m.fileLines = nil
+			m.fileLineIdx = 0
+			m.screen = screenReview
+			m.setDiffContent()
 		}
-		m.fileOffset = 0
-		m.commentOffset = 0
-		m.lineIdx = m.firstInterestingLine()
-		m.fileView = false
-		m.fileLines = nil
-		m.fileLineIdx = 0
-		m.screen = screenReview
-		m.setDiffContent()
 		m.status = fmt.Sprintf("reviewing %d changed file(s)", len(m.diff.Files))
+		return m, next
+
+	case watchTickMsg:
+		if !m.watch || msg.seq != m.watchSeq {
+			return m, nil
+		}
+		return m, loadWatchDiffCmd(m.repoRoot, m.source, m.refBuf, msg.seq)
+
+	case editorFinishedMsg:
+		if msg.err != nil {
+			m.status = fmt.Sprintf("editor failed: %v", msg.err)
+		}
 		return m, nil
 
 	case fileActionDoneMsg:
@@ -426,6 +454,15 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 			m.refreshView()
 		}
 		return m, nil
+	case m.keys.IsKey(config.ActionWatch, key):
+		m.watch = !m.watch
+		m.watchSeq++
+		if m.watch {
+			m.status = "watch on · polling for changes"
+			return m, m.watchTickCmd(m.watchSeq)
+		}
+		m.status = "watch off"
+		return m, nil
 	case m.keys.IsKey(config.ActionHalfPageDown, key):
 		m.moveLine(max(1, m.vp.VisibleLineCount()/2))
 		return m, nil
@@ -450,6 +487,9 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 	case m.keys.IsKey(config.ActionEditComment, key):
 		cmd := m.openEditor(false)
 		return m, cmd
+	case m.keys.IsKey(config.ActionEditor, key):
+		cmd := m.openExternalEditor()
+		return m, cmd
 	case m.keys.IsKey(config.ActionReply, key):
 		cmd := m.openReplyEditor()
 		return m, cmd
@@ -472,6 +512,8 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 		return m, m.beginSend()
 	case m.keys.IsKey(config.ActionPublish, key):
 		return m, m.beginPublish()
+	case m.keys.IsKey(config.ActionExport, key):
+		return m, m.beginExport()
 	}
 	var cmd tea.Cmd
 	m.vp, cmd = m.vp.Update(msg)
@@ -640,6 +682,7 @@ func (m *model) updateSession(msg tea.KeyPressMsg, key string) (tea.Model, tea.C
 			return m, cmd
 		}
 		m.chosen = h
+		m.rememberSession(h.ID(), item.id)
 		prompt := review.Format(m.review, m.diff, m.repoName)
 		if m.dryRun {
 			m.result = sendResultMsg{harness: m.chosen.Name(), session: item.desc, prompt: prompt}
@@ -665,6 +708,7 @@ func (m *model) updateSessionID(key string) (tea.Model, tea.Cmd) {
 			m.status = "no session ID entered"
 			return m, nil
 		}
+		m.rememberSession(m.chosen.ID(), id)
 		prompt := review.Format(m.review, m.diff, m.repoName)
 		if m.dryRun {
 			m.result = sendResultMsg{harness: m.chosen.Name(), session: sessionTitle(id), prompt: prompt}
@@ -812,6 +856,65 @@ func (m *model) currentLines() []diffx.DiffLine {
 		lines = append(lines, h.Lines...)
 	}
 	return lines
+}
+
+// resetFilePosition selects the first visible file and its first added line.
+func (m *model) resetFilePosition() {
+	m.fileIdx = 0
+	if files := m.visibleFiles(); len(files) > 0 {
+		m.fileIdx = files[0]
+	}
+	m.lineIdx = m.firstInterestingLine()
+}
+
+// diffAnchor identifies the reviewer's spot across a diff reload. Content is
+// compared along with line numbers so a shifted line cannot steal the cursor.
+type diffAnchor struct {
+	path  string
+	line  diffx.DiffLine
+	valid bool
+}
+
+func (m *model) diffAnchor() diffAnchor {
+	f, ok := m.currentFile()
+	if !ok {
+		return diffAnchor{}
+	}
+	lines := m.currentLines()
+	if m.lineIdx < 0 || m.lineIdx >= len(lines) {
+		return diffAnchor{}
+	}
+	return diffAnchor{path: f.Path, line: lines[m.lineIdx], valid: true}
+}
+
+// restoreDiffAnchor keeps the same file and cursor line when they still exist
+// after a reload. Missing files fall back to the first visible file, and
+// missing lines to the first added line.
+func (m *model) restoreDiffAnchor(a diffAnchor) {
+	if !a.valid {
+		m.resetFilePosition()
+		return
+	}
+	found := false
+	for i := range m.diff.Files {
+		if m.diff.Files[i].Path == a.path {
+			m.fileIdx = i
+			found = true
+			break
+		}
+	}
+	if !found {
+		m.resetFilePosition()
+		return
+	}
+	for i, l := range m.currentLines() {
+		if l.OldNo == a.line.OldNo && l.NewNo == a.line.NewNo &&
+			l.Kind == a.line.Kind && l.Content == a.line.Content {
+			m.lineIdx = i
+			return
+		}
+	}
+	m.lineIdx = m.firstInterestingLine()
 }
 
 func (m *model) firstInterestingLine() int {
@@ -1402,6 +1505,24 @@ func (m *model) beginPublish() tea.Cmd {
 	return publishCmd(m.repoRoot, selector, comments)
 }
 
+// beginExport writes the unresolved threads to the deterministic export files.
+// The local draft is never written, so exporting is safe at any point in a
+// review.
+func (m *model) beginExport() tea.Cmd {
+	threads := review.Unresolved(m.review)
+	if len(threads) == 0 {
+		m.status = "no unresolved comments to export"
+		return nil
+	}
+	mdPath, patchPath, err := review.Export(m.repoRoot, m.review)
+	if err != nil {
+		m.status = fmt.Sprintf("could not export review: %v", err)
+		return nil
+	}
+	m.status = fmt.Sprintf("exported %d comment(s) to %s and %s", len(threads), filepath.Base(mdPath), filepath.Base(patchPath))
+	return nil
+}
+
 func (m *model) buildSessionItems() {
 	title := "Choose a session"
 	query := strings.ToLower(strings.TrimSpace(m.sessionFilter))
@@ -1411,14 +1532,17 @@ func (m *model) buildSessionItems() {
 	m.sessionList.Title = title
 
 	var items []list.Item
-	if query == "" {
-		for _, h := range agent.Detected() {
-			items = append(items, choice{
-				title:   fmt.Sprintf("%s ＋ New session", h.Icon()),
-				desc:    h.Name() + " · start a fresh conversation with these comments",
-				agentID: h.ID(),
-			})
+	var favorites [][]list.Item
+	if len(m.favorites) > 0 {
+		favorites = make([][]list.Item, len(m.favorites))
+	}
+	var rest []list.Item
+	preselect := -1
+	appendItem := func(c choice) {
+		if m.isLastUsed(c) {
+			preselect = len(items)
 		}
+		items = append(items, c)
 	}
 	for _, s := range m.sessions {
 		if query != "" && !strings.Contains(strings.ToLower(s.Title), query) && !strings.Contains(strings.ToLower(s.ID), query) {
@@ -1439,15 +1563,39 @@ func (m *model) buildSessionItems() {
 		if len(id) > 18 {
 			id = id[:18] + "…"
 		}
-		items = append(items, choice{
+		c := choice{
 			title:   fmt.Sprintf("%s %s", h.Icon(), s.Title),
 			desc:    id + " · " + h.Name() + " · " + s.UpdatedAt.Format("Jan 2 15:04"),
 			id:      s.ID,
 			agentID: h.ID(),
-		})
+		}
+		if rank := favoriteRank(c, m.favorites); rank >= 0 {
+			favorites[rank] = append(favorites[rank], c)
+		} else {
+			rest = append(rest, c)
+		}
+	}
+	for _, group := range favorites {
+		for _, item := range group {
+			appendItem(item.(choice))
+		}
+	}
+	if query == "" {
+		for _, h := range agent.Detected() {
+			appendItem(choice{
+				title:   fmt.Sprintf("%s ＋ New session", h.Icon()),
+				desc:    h.Name() + " · start a fresh conversation with these comments",
+				agentID: h.ID(),
+			})
+		}
+	}
+	for _, item := range rest {
+		appendItem(item.(choice))
 	}
 	m.sessionList.SetItems(items)
-	if m.defaultAgent != "" {
+	if query == "" && preselect >= 0 {
+		m.sessionList.Select(preselect)
+	} else if m.defaultAgent != "" {
 		for i, item := range items {
 			if c, ok := item.(choice); ok && c.agentID == m.defaultAgent {
 				m.sessionList.Select(i)

@@ -115,6 +115,9 @@ func (m model) headerView() string {
 	if m.wordDiff && !m.fileView {
 		line += "  " + accentStyle.Render("WORD DIFF")
 	}
+	if m.watch {
+		line += "  " + accentStyle.Render("WATCH ON")
+	}
 	if agents != "" {
 		line += "  " + dimStyle.Render(strings.TrimSpace(agents))
 	}
@@ -167,20 +170,20 @@ func (m model) footerHints() string {
 				hints = "type comment · " + k(config.ActionTemplates) + " templates · " + k(config.ActionSubmit) + " submit · esc cancel"
 			}
 		} else if m.fileView {
-			hints = k(config.ActionMoveDown) + "/" + k(config.ActionMoveUp) + " file lines · " + k(config.ActionCommentDown) + "/" + k(config.ActionCommentUp) + " or wheel scroll comments · enter open file · esc back to diff · " +
+			hints = k(config.ActionMoveDown) + "/" + k(config.ActionMoveUp) + " file lines · " + k(config.ActionWatch) + " watch · " + k(config.ActionCommentDown) + "/" + k(config.ActionCommentUp) + " or wheel scroll comments · enter open file · esc back to diff · " +
 				k(config.ActionNextFile) + "/" + k(config.ActionPrevFile) + " files · type / + path to filter · esc clear · " +
 				k(config.ActionNextUnresolved) + " next unresolved · " + k(config.ActionAddComment) + " comment · " + k(config.ActionReply) + " reply · " +
 				k(config.ActionToggleResolve) + " resolve · " + k(config.ActionResolveAll) + " resolve all · " + k(config.ActionEditComment) + " edit · " +
-				k(config.ActionDeleteComment) + " delete · " + k(config.ActionFileActions) + " actions · " + k(config.ActionDrafts) + " drafts · " +
+				k(config.ActionDeleteComment) + " delete · " + k(config.ActionFileActions) + " actions · " + k(config.ActionEditor) + " editor · " + k(config.ActionExport) + " export · " + k(config.ActionDrafts) + " drafts · " +
 				k(config.ActionSend) + " send" + publishHint + " · " + k(config.ActionQuit) + " quit"
 		} else {
-			hints = k(config.ActionMoveDown) + "/" + k(config.ActionMoveUp) + " diff lines · " + k(config.ActionWordDiff) + " word diff · " +
+			hints = k(config.ActionMoveDown) + "/" + k(config.ActionMoveUp) + " diff lines · " + k(config.ActionWordDiff) + " word diff · " + k(config.ActionWatch) + " watch · " +
 				k(config.ActionCommentDown) + "/" + k(config.ActionCommentUp) + " or wheel scroll comments · enter open file · " +
 				kp(config.ActionHalfPageDown, config.ActionHalfPageUp) + " half page · " + k(config.ActionGoTop) + "/" + k(config.ActionGoBottom) + " top/bottom · " +
 				k(config.ActionNextFile) + "/" + k(config.ActionPrevFile) + " files · type / + path to filter · esc clear · " +
 				k(config.ActionNextUnresolved) + " next unresolved · " + k(config.ActionAddComment) + " comment · " + k(config.ActionReply) + " reply · " +
 				k(config.ActionToggleResolve) + " resolve · " + k(config.ActionResolveAll) + " resolve all · " + k(config.ActionEditComment) + " edit · " +
-				k(config.ActionDeleteComment) + " delete · " + k(config.ActionFileActions) + " actions · " + k(config.ActionDrafts) + " drafts · " +
+				k(config.ActionDeleteComment) + " delete · " + k(config.ActionFileActions) + " actions · " + k(config.ActionEditor) + " editor · " + k(config.ActionExport) + " export · " + k(config.ActionDrafts) + " drafts · " +
 				k(config.ActionSend) + " send" + publishHint + " · " + k(config.ActionQuit) + " quit"
 		}
 	case screenFileAction:

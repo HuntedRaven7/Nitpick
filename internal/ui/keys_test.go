@@ -65,6 +65,20 @@ func TestConfiguredKeysInFooterAndHelp(t *testing.T) {
 	}
 }
 
+func TestNewerKeysInFooterAndHelp(t *testing.T) {
+	m := helpTestModel(t)
+	hints := m.footerHints()
+	help := press(m, '?').View().Content
+	for _, want := range []string{"t watch", "E editor", "X export"} {
+		if !strings.Contains(hints, want) {
+			t.Fatalf("footer hints missing %q: %s", want, hints)
+		}
+		if !strings.Contains(help, want) {
+			t.Fatalf("help overlay missing %q: %s", want, help)
+		}
+	}
+}
+
 func TestSetKeysReportsConflictWithoutApplying(t *testing.T) {
 	m := helpTestModel(t)
 	err := m.SetKeys(map[string]string{config.ActionSend: "x", config.ActionDrafts: "x"})
