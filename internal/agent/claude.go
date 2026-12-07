@@ -90,7 +90,7 @@ func claudeSessionsIn(base, repoRoot string) ([]Session, error) {
 	return sessions, nil
 }
 
-func (Claude) Send(ctx context.Context, repoRoot, sessionID, prompt string) error {
+func claudeArgs(sessionID, prompt string) []string {
 	mode := os.Getenv("NITPICK_CLAUDE_PERMISSION_MODE")
 	if mode == "" {
 		mode = "acceptEdits"
@@ -99,7 +99,14 @@ func (Claude) Send(ctx context.Context, repoRoot, sessionID, prompt string) erro
 	if sessionID != "" {
 		args = append(args, "--resume", sessionID)
 	}
-	args = append(args, "--permission-mode", mode, prompt)
-	_, err := runHarness(ctx, repoRoot, args...)
+	return append(args, "--permission-mode", mode, prompt)
+}
+
+func (Claude) Send(ctx context.Context, repoRoot, sessionID, prompt string) error {
+	_, err := runHarness(ctx, repoRoot, claudeArgs(sessionID, prompt)...)
 	return err
+}
+
+func (Claude) SendStream(ctx context.Context, repoRoot, sessionID, prompt string) (*Stream, error) {
+	return runHarnessStream(ctx, repoRoot, claudeArgs(sessionID, prompt)...)
 }

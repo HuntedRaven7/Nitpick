@@ -62,9 +62,10 @@ A comment made in file view stores its source line so the delivered prompt still
 
 ## Send comments
 
-Press `s`, pick an agent, then pick a session from that agent's sessions for the current repository. Nitpick formats the comments with the file, line number, and a short diff snippet, then runs the agent in print mode against the chosen session.
+Press `s` to open one session list with sessions from every detected agent, each marked with that agent's Nerd Font icon. The highlighted session determines both the agent and the conversation to resume; Nitpick formats the comments with the file, line number, and a short diff snippet, then runs that agent in print mode against the chosen session.
 
-The first entry in the session list is **New session**. It starts a fresh conversation instead of resuming one. If discovery finds no sessions, press `i` in the session picker to type or paste a session ID directly.
+The first entry in the session list is **New session**. It starts a fresh conversation instead of resuming one. Type in the session picker to filter the list by title or session ID; `enter` sends to the highlighted match and `esc` clears the filter. If discovery finds no sessions, press `i` in the session picker to type or paste a session ID directly.
+Each detected agent has its own **New session** entry, which starts a fresh conversation instead of resuming one. Press `i` to type or paste a session ID directly for the agent of the highlighted row.
 
 Nitpick detects agents by looking for their binaries on `PATH`. Sessions come from each agent's own storage:
 
@@ -74,6 +75,10 @@ Nitpick detects agents by looking for their binaries on `PATH`. Sessions come fr
 | `claude` | `~/.claude/projects/**/*.jsonl` | `claude -p --resume <id> --permission-mode acceptEdits <prompt>` |
 | `codex` | `~/.codex/sessions/**/*.jsonl` | `codex exec resume <id> <prompt>` |
 | `pi` | `~/.pi/agent/sessions/**/*.jsonl` | `pi --print --session <id> <prompt>` |
+| `copilot` | `~/.copilot/session-state/<id>/{workspace.yaml,events.jsonl}` | `copilot -p <prompt> --resume=<id>` |
+| `cline` | `cline history --json` | `cline --id <id> <prompt>` |
+| `cursor` | `~/.cursor/projects/<workspace>/agent-transcripts/**/*.jsonl` | `cursor-agent -p --resume <id> <prompt>` |
+| `gemini` | `~/.gemini/tmp/<project>/chats/*.json` or `*.jsonl` | `gemini -p --approval-mode auto_edit --resume <id> <prompt>` |
 
 Nitpick filters sessions to the repository root, including sessions started in subdirectories or through symlinks. A `New session` choice leaves out the resume flag.
 
@@ -114,6 +119,9 @@ The agent names use these Nerd Font v3 glyphs:
 | `claude` | `U+F005` | `nf-fa-star` |
 | `codex` | `U+F121` | `nf-fa-code` |
 | `pi` | `U+F1EC` | `nf-fa-calculator` |
+| `copilot` | `U+F09B` | `nf-fa-github` |
+| `cursor` | `U+F245` | `nf-fa-mouse-pointer` |
+| `gemini` | `U+F185` | `nf-fa-sun` |
 | `aider` | `U+F075` | `nf-fa-comment` |
 
 Override a glyph when your font maps it differently, for example `NITPICK_ICON_PI='π'`. Other settings:
@@ -124,9 +132,40 @@ Override a glyph when your font maps it differently, for example `NITPICK_ICON_P
 | `NITPICK_CLAUDE_PROJECTS_DIR` | Override Claude session directory |
 | `NITPICK_CODEX_SESSIONS_DIR` | Override Codex session directory |
 | `NITPICK_PI_SESSION_DIR` | Override Pi session directory |
+| `NITPICK_COPILOT_SESSIONS_DIR` | Override Copilot session directory |
+| `NITPICK_CURSOR_PROJECTS_DIR` | Override Cursor projects directory (defaults to `~/.cursor/projects`) |
+| `COPILOT_HOME` | Copilot CLI home; sessions live in `<home>/session-state` |
+| `NITPICK_GEMINI_APPROVAL_MODE` | Gemini approval mode, default `auto_edit` |
 | `NITPICK_AIDER_CHAT_HISTORY_FILE` | Override aider chat history file, default `.aider.chat.history.md` in the repo |
+| `NITPICK_GEMINI_SESSIONS_DIR` | Override Gemini session directory |
 
 Aider keeps one chat per repository, so Nitpick lists it as a single session. Sending uses `aider --message <prompt>`, and resuming adds `--restore-chat-history`. The headless delivery adds `--yes-always` so aider never waits for confirmation.
+Gemini sessions live under `$GEMINI_CLI_HOME/tmp` when that variable is set, otherwise under `~/.gemini/tmp`. Session files carry a `projectHash` derived from the repository root, so sessions from other repositories are filtered out.
+
+## Releases
+
+Stable releases are built when a version tag is pushed:
+
+```
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+The Release workflow runs GoReleaser and publishes archives and checksums for
+Linux and macOS on amd64 and arm64. It also writes the cask into `Casks/` in
+this repository, which makes the repository a Homebrew tap:
+
+```
+brew tap HuntedRaven7/Nitpick
+brew install --cask HuntedRaven7/Nitpick/nitpick
+```
+
+A Nightly workflow runs daily at 05:17 UTC and on manual dispatch. It builds a
+snapshot and replaces the `nightly` prerelease with the new archives and
+checksums. Nightly builds do not update the cask.
+
+Locally, `make release` runs the stable release from a pushed tag and
+`make nightly` builds a snapshot without publishing.
 
 ## Add another agent
 
