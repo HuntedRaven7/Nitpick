@@ -44,10 +44,13 @@ The review screen has three panes: files on the left, the diff in the middle, an
 | `c` | Add a comment on the current line |
 | `e` | Edit the comment on the current line |
 | `d` | Delete the comment on the current line |
+| `a` | Open file actions for the selected file |
 | `s` | Send comments to an agent session |
 | `enter` | Open the full file for the selected file; submit a comment |
 | `esc` | Leave file view or cancel a comment |
 | `q` | Quit |
+
+Press `a` to stage, unstage, or discard the selected file without leaving Nitpick. Discard restores the file from HEAD and deletes untracked files; it asks for a separate `y` confirmation because it cannot be undone. The diff reloads after any action.
 
 Comments attach to a line that exists in the new version of a file in the diff view. Deleted lines cannot take a comment there.
 
