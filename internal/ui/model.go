@@ -29,6 +29,7 @@ const (
 	screenSessionID
 	screenSending
 	screenDone
+	screenWorktree
 )
 
 type choice struct {
@@ -59,10 +60,14 @@ type sendResultMsg struct {
 }
 
 type model struct {
-	repoRoot  string
-	draftPath string
-	repoName  string
-	dryRun    bool
+	repoRoot    string
+	initialRoot string
+	draftPath   string
+	repoName    string
+	dryRun      bool
+
+	worktrees    []gitx.Worktree
+	worktreeList list.Model
 
 	screen screen
 	width  int
@@ -156,6 +161,9 @@ func New(root, draftPath string, saved review.Review, dryRun bool, preset gitx.S
 	m.sessionList = list.New(nil, list.NewDefaultDelegate(), 60, 10)
 	m.sessionList.Title = "Choose a session"
 	m.sessionList.SetShowStatusBar(false)
+	m.worktreeList = list.New(nil, list.NewDefaultDelegate(), 70, 10)
+	m.worktreeList.Title = "Which worktree are you reviewing?"
+	m.worktreeList.SetShowStatusBar(false)
 
 	m.vp = viewport.New(viewport.WithWidth(60), viewport.WithHeight(20))
 	m.vp.LeftGutterFunc = viewport.NoGutter
@@ -166,7 +174,23 @@ func New(root, draftPath string, saved review.Review, dryRun bool, preset gitx.S
 	m.editor.SetHeight(5)
 	m.editor.SetValue("")
 
-	if preset != "" {
+	m.worktrees, _ = gitx.Worktrees(root)
+	if len(m.worktrees) > 1 {
+		items := make([]list.Item, 0, len(m.worktrees))
+		for _, wt := range m.worktrees {
+			desc := wt.Branch
+			if desc == "" {
+				desc = "detached HEAD"
+			}
+			if wt.Main {
+				desc += " · main checkout"
+			}
+			items = append(items, choice{title: wt.Path, desc: desc, id: wt.Path})
+		}
+		m.worktreeList.SetItems(items)
+		m.initialRoot = root
+		m.screen = screenWorktree
+	} else if preset != "" {
 		m.screen = screenReview
 		m.loading = true
 	}
@@ -175,7 +199,7 @@ func New(root, draftPath string, saved review.Review, dryRun bool, preset gitx.S
 
 // Init kicks off the diff load when the source was supplied on the command line.
 func (m *model) Init() tea.Cmd {
-	if m.source != "" {
+	if m.source != "" && m.screen != screenWorktree {
 		return loadDiffCmd(m.repoRoot, m.source, m.refBuf)
 	}
 	return nil
@@ -228,6 +252,8 @@ func (m *model) resize() {
 	m.sourceList.SetHeight(listH)
 	m.harnessList.SetWidth(listW)
 	m.harnessList.SetHeight(listH)
+	m.worktreeList.SetWidth(listW)
+	m.worktreeList.SetHeight(listH)
 	m.sessionList.SetWidth(listW)
 	m.sessionList.SetHeight(listH)
 
@@ -247,6 +273,11 @@ func (m *model) resize() {
 // innerHeight is the number of content rows inside a pane border.
 func (m *model) innerHeight() int {
 	return max(1, m.height-9)
+}
+
+// DefaultDraftPath is the draft location used when --review is not given.
+func DefaultDraftPath(root string) string {
+	return filepath.Join(root, ".nitpick", "review.json")
 }
 
 func (m *model) saveDraft() {

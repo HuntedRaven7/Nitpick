@@ -42,8 +42,9 @@ func (Opencode) ListSessions(repoRoot string) ([]Session, error) {
 		return nil, fmt.Errorf("parse opencode sessions: %w", err)
 	}
 	var sessions []Session
+	match := repoMatcher(repoRoot)
 	for _, s := range raw {
-		if !sameRepo(s.Directory, repoRoot) {
+		if !match(s.Directory) {
 			continue
 		}
 		title := s.Title

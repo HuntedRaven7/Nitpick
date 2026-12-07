@@ -33,6 +33,7 @@ func codexSessionsIn(base, repoRoot string) ([]Session, error) {
 		return nil, err
 	}
 	var sessions []Session
+	match := repoMatcher(repoRoot)
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
@@ -47,7 +48,7 @@ func codexSessionsIn(base, repoRoot string) ([]Session, error) {
 			}
 			meta := mapAt(records[0], "payload")
 			cwd := str(meta, "cwd")
-			if !sameRepo(cwd, repoRoot) {
+			if !match(cwd) {
 				return nil
 			}
 			id := str(meta, "id")

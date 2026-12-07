@@ -33,6 +33,7 @@ func piSessionsIn(base, repoRoot string) ([]Session, error) {
 		return nil, err
 	}
 	var sessions []Session
+	match := repoMatcher(repoRoot)
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
@@ -46,7 +47,7 @@ func piSessionsIn(base, repoRoot string) ([]Session, error) {
 				return nil
 			}
 			cwd := str(records[0], "cwd")
-			if !sameRepo(cwd, repoRoot) {
+			if !match(cwd) {
 				return nil
 			}
 			id := str(records[0], "id")

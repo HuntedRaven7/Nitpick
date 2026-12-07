@@ -90,6 +90,16 @@ A comment stores the source line at creation time. `review.Format` uses the diff
 snippet when one exists and falls back to that stored line, so comments on
 unchanged lines still reach the agent with context.
 
+## Git worktree support
+
+`gitx.Worktrees` parses `git worktree list --porcelain`; `gitx.CommonRoot` returns
+the main checkout root via `--git-common-dir`. With more than one worktree, the
+UI starts on a worktree picker and loads the chosen worktree's diff and draft.
+
+Session discovery uses `agent.repoMatcher(root)`: a session belongs to the
+project if its directory is at or under any worktree root or the common root.
+The `Harness.ListSessions(string)` signature stays unchanged.
+
 ## Deviations from sketch
 
 - The Bubble Tea model uses pointer receivers throughout. v2 key handling returns

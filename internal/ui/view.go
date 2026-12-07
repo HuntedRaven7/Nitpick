@@ -45,6 +45,8 @@ func (m *model) render() string {
 			accentStyle.Render("Loading diff…"))
 	} else {
 		switch m.screen {
+		case screenWorktree:
+			body = m.pickerView(m.worktreeList.View())
 		case screenSource:
 			body = m.pickerView(m.sourceList.View())
 		case screenRef:
@@ -104,6 +106,8 @@ func (m model) sourceLabel() string {
 func (m model) footerView() string {
 	hints := "j/k move · enter select · q quit"
 	switch m.screen {
+	case screenWorktree:
+		hints = "j/k worktrees · enter review selected · q quit"
 	case screenReview:
 		if m.fileView {
 			hints = "j/k file lines · enter open file · esc back to diff · n/p files · c comment · e edit · d delete · s send · q quit"

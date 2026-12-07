@@ -5,7 +5,6 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"path/filepath"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -45,7 +44,7 @@ func main() {
 
 	draftPath := *reviewFlag
 	if draftPath == "" {
-		draftPath = filepath.Join(root, ".nitpick", "review.json")
+		draftPath = ui.DefaultDraftPath(root)
 	}
 	saved, err := review.Load(draftPath)
 	if err != nil {
