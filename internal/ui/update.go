@@ -89,8 +89,23 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.screen = screenDone
 		if msg.err != nil {
 			m.status = "delivery failed"
-		} else {
-			m.status = "comments sent"
+			return m, nil
+		}
+		m.status = "comments sent"
+		ids := review.DoneThreadIDs(m.streamOutput, m.sendThreads)
+		if len(ids) > 0 {
+			marked := make(map[string]bool, len(ids))
+			for _, id := range ids {
+				marked[id] = true
+			}
+			m.pendingResolve = nil
+			for _, c := range m.sendThreads {
+				if marked[c.ID] {
+					m.pendingResolve = append(m.pendingResolve, c)
+				}
+			}
+			m.screen = screenResolve
+			m.status = fmt.Sprintf("agent marked %d thread(s) done — resolve?", len(m.pendingResolve))
 		}
 		return m, nil
 
@@ -150,6 +165,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateConfirmDiscard(key)
 		case screenSessionID:
 			return m.updateSessionID(key)
+		case screenResolve:
+			return m.updateResolve(key)
 		case screenDone:
 			if key == "esc" || key == "enter" {
 				m.screen = screenReview
@@ -394,6 +411,33 @@ func (m *model) updateConfirmDiscard(key string) (tea.Model, tea.Cmd) {
 	if key == "esc" || key == "n" || key == "enter" {
 		m.screen = screenReview
 		m.status = "discard cancelled"
+	}
+	return m, nil
+}
+
+// updateResolve applies the resolution offer built from streamed agent output.
+// The offer is never applied without an explicit confirmation keypress.
+func (m *model) updateResolve(key string) (tea.Model, tea.Cmd) {
+	if key != "y" && key != "enter" && key != "n" && key != "esc" {
+		return m, nil
+	}
+	count := 0
+	if key == "y" || key == "enter" {
+		for _, c := range m.pendingResolve {
+			if m.review.SetResolved(c.ID, true) {
+				count++
+			}
+		}
+		m.saveDraft()
+		m.refreshView()
+	}
+	m.pendingResolve = nil
+	m.sendThreads = nil
+	m.screen = screenDone
+	if count > 0 {
+		m.status = fmt.Sprintf("comments sent · %d thread(s) resolved", count)
+	} else {
+		m.status = "comments sent · threads left unresolved"
 	}
 	return m, nil
 }
@@ -799,6 +843,9 @@ func (m *model) deleteAtCursor() {
 // beginDelivery records the summary before starting, so an early failure and
 // the streamed view both have the same metadata.
 func (m *model) beginDelivery(sessionID, sessionLabel, prompt string) tea.Cmd {
+	// The prompt was just formatted from this review; keep its item order so
+	// done markers in the output can be mapped back to thread IDs.
+	m.sendThreads = review.Unresolved(m.review)
 	m.result = sendResultMsg{harness: m.chosen.Name(), session: sessionLabel, prompt: prompt}
 	m.streamOutput = ""
 	m.screen = screenSending
