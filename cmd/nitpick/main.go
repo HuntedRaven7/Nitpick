@@ -79,6 +79,8 @@ func main() {
 
 	m := ui.New(root, draftPath, saved, *dryRun, source, selector)
 	m.SetDefaultAgent(cfg.Defaults.Agent)
+	m.SetRememberLastUsed(cfg.RememberLastUsed)
+	m.SetFavorites(cfg.Favorites)
 	var templates []review.Template
 	for _, t := range cfg.Templates {
 		templates = append(templates, review.Template{Label: t.Label, Body: t.Body})
