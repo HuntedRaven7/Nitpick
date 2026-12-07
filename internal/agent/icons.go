@@ -12,6 +12,7 @@ const (
 	baseIconClaude   = "\uf005" // nf-fa-star
 	baseIconCodex    = "\uf121" // nf-fa-code
 	baseIconPi       = "\uf1ec" // nf-fa-calculator
+	baseIconCursor   = "\uf245" // nf-fa-mouse-pointer
 )
 
 func icon(id, fallback string) string {
