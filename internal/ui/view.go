@@ -29,7 +29,9 @@ var (
 // View satisfies tea.Model. The rendering itself lives in render so the rest
 // of the UI can stay in plain strings.
 func (m *model) View() tea.View {
-	return tea.NewView(m.render())
+	v := tea.NewView(m.render())
+	v.MouseMode = tea.MouseModeCellMotion
+	return v
 }
 
 func (m *model) render() string {
@@ -55,10 +57,16 @@ func (m *model) render() string {
 			body = m.reviewView()
 		case screenSession:
 			body = m.pickerView(m.sessionList.View())
+		case screenDraft:
+			body = m.pickerView(m.draftList.View())
+		case screenDraftName:
+			body = m.draftNameView()
 		case screenFileAction:
 			body = m.pickerView(m.actionList.View())
 		case screenConfirmDiscard:
 			body = m.confirmDiscardView()
+		case screenConfirmSend:
+			body = m.confirmSendView()
 		case screenSessionID:
 			body = m.sessionIDView()
 		case screenSending:
@@ -70,6 +78,9 @@ func (m *model) render() string {
 	if m.editing {
 		body = m.editorOverlay()
 	}
+	if m.showHelp {
+		body = m.helpOverlay()
+	}
 	return lipgloss.JoinVertical(lipgloss.Left, header, body, footer)
 }
 
@@ -80,6 +91,17 @@ func (m model) headerView() string {
 		agents += h.Icon() + " " + h.Name() + "  "
 	}
 	line := fmt.Sprintf(" %s  %s  %s", titleStyle.Render("nitpick"), accentStyle.Render(m.repoName), dimStyle.Render(label))
+	if len(m.diff.Files) > 0 {
+		stats := m.diff.Stats()
+		files := fmt.Sprintf("%d file", stats.Files)
+		if stats.Files != 1 {
+			files += "s"
+		}
+		line += "  " + dimStyle.Render(files) +
+			"  " + addedStyle.Render(fmt.Sprintf("+%d", stats.Additions)) +
+			"  " + deletedStyle.Render(fmt.Sprintf("-%d", stats.Deletions)) +
+			"  " + commentStyle.Render(fmt.Sprintf("%d unresolved", len(review.Unresolved(m.review))))
+	}
 	if m.fileView {
 		if f, ok := m.currentFile(); ok {
 			line += "  " + accentStyle.Render("FILE: "+f.Path)
@@ -106,21 +128,23 @@ func (m model) sourceLabel() string {
 	}
 }
 
-func (m model) footerView() string {
+func (m model) footerHints() string {
 	hints := "j/k move · enter select · q quit"
 	switch m.screen {
 	case screenWorktree:
 		hints = "j/k worktrees · enter review selected · q quit"
 	case screenReview:
 		if m.fileView {
-			hints = "j/k file lines · J/K or wheel scroll comments · enter open file · esc back to diff · n/p files · c comment · r reply · v resolve · e edit · d delete · a actions · s send · q quit"
+			hints = "j/k file lines · J/K or wheel scroll comments · enter open file · esc back to diff · n/p files · N next unresolved · c comment · r reply · v resolve · e edit · d delete · a actions · D drafts · s send · q quit"
 		} else {
-			hints = "j/k diff lines · J/K or wheel scroll comments · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · c comment · r reply · v resolve · e edit · d delete · a actions · s send · q quit"
+			hints = "j/k diff lines · J/K or wheel scroll comments · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · N next unresolved · c comment · r reply · v resolve · e edit · d delete · a actions · D drafts · s send · q quit"
 		}
 	case screenFileAction:
 		hints = "j/k move · enter run action · esc back · q quit"
 	case screenConfirmDiscard:
 		hints = "y confirm discard · enter/esc/n cancel"
+	case screenConfirmSend:
+		hints = "y/enter send · esc/n cancel"
 	case screenRef:
 		if m.source == gitx.PR {
 			hints = "PR number or URL · enter confirm · esc back"
@@ -129,23 +153,26 @@ func (m model) footerView() string {
 		}
 	case screenSession:
 		hints = "type to filter by title/ID · ↑/↓ move · enter send · esc clear/back · i manual ID when empty · q quit"
-		hints = "j/k move · enter send · i enter session ID for highlighted agent · esc back · q quit"
 	case screenSessionID:
-		hints = "type a session ID · enter send · esc back"
+		hints = "type a session ID · enter review prompt · esc back"
 	case screenSending:
 		hints = "please wait…"
 	case screenDone:
 		hints = "enter/esc back to review · q quit"
 	}
 	if m.editing {
-		hints = "enter submit · esc cancel"
+		return "enter submit · esc cancel"
 	}
+	return hints
+}
+
+func (m model) footerView() string {
 	status := dimStyle.Render(m.status)
 	if m.loadErr != nil || (m.screen == screenDone && m.result.err != nil) {
 		status = errorStyle.Render(m.status)
 	}
 	return lipgloss.NewStyle().Width(m.width).Render(
-		lipgloss.JoinVertical(lipgloss.Left, status, dimStyle.Render(hints)))
+		lipgloss.JoinVertical(lipgloss.Left, status, dimStyle.Render(m.footerHints())))
 }
 
 func (m model) pickerView(content string) string {
@@ -160,6 +187,35 @@ func (m model) confirmDiscardView() string {
 		dimStyle.Render("This cannot be undone."),
 		"",
 		dimStyle.Render("y confirm · enter/esc/n cancel")))
+	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
+}
+
+func (m model) confirmSendView() string {
+	agentName := "unknown"
+	if m.chosen != nil {
+		agentName = m.chosen.Name()
+	}
+	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left,
+		titleStyle.Render("Send these comments?"),
+		"",
+		dimStyle.Render(fmt.Sprintf("Agent: %s", agentName)),
+		dimStyle.Render(fmt.Sprintf("Session: %s", m.pending.sessionLabel)),
+		"",
+		dimStyle.Render("Prompt to send:"),
+		m.pending.prompt,
+		"",
+		dimStyle.Render("y/enter send · esc cancel")))
+	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
+}
+
+func (m model) draftNameView() string {
+	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left,
+		titleStyle.Render("New review draft"),
+		"",
+		accentStyle.Render(m.draftNameBuf)+dimStyle.Render("▍"),
+		"",
+		dimStyle.Render("Letters, digits, - and _ are kept; the rest become -."),
+		dimStyle.Render("An existing name reopens that draft.")))
 	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
 }
 
@@ -273,52 +329,74 @@ func (m model) filesView() string {
 	return b.String()
 }
 
-// commentsLayout renders the comments pane and returns the line where each
-// thread starts. Navigation uses those offsets to keep the selected thread in
-// view without re-deriving the rendering rules.
-func (m model) commentsLayout() (string, map[string]int) {
-	var b strings.Builder
-	b.WriteString(titleStyle.Render("COMMENTS") + "\n\n")
-	line := 2 // the title and the blank line below it
-	starts := make(map[string]int)
+// commentBlock is one comment as drawn in the comments pane. The view and the
+// click handler share it so a click always lands on the block it points at.
+type commentBlock struct {
+	comment review.Comment
+	lines   []string
+}
+
+func (m *model) commentBlocks() []commentBlock {
 	f, ok := m.currentFile()
 	if !ok {
-		b.WriteString(dimStyle.Render("No file selected."))
-		return b.String(), starts
+		return nil
 	}
-	count := 0
+	var blocks []commentBlock
 	for _, c := range m.review.Comments {
 		if c.File != f.Path {
 			continue
 		}
-		count++
-		starts[c.ID] = line
 		bodyStyle := commentStyle
-		if c.Resolved {
-			bodyStyle = dimStyle
-		}
 		state := ""
 		if c.Resolved {
+			bodyStyle = dimStyle
 			state = " ✓ resolved"
 		}
-		fmt.Fprintf(&b, "%s %s%s\n%s%s\n", commentStyle.Render(fmt.Sprintf("L%d", c.Line)), accentStyle.Render(c.File), state, bodyStyle.Render(truncate(c.Body, 30)), threadMarker([]review.Comment{c}))
-		line += 2
+		marker := threadMarker([]review.Comment{c})
+		block := commentBlock{comment: c, lines: []string{
+			fmt.Sprintf("%s %s%s", commentStyle.Render(fmt.Sprintf("L%d", c.Line)), accentStyle.Render(c.File), state),
+			bodyStyle.Render(truncate(c.Body, 30)) + marker,
+		}}
 		for _, reply := range c.Replies {
-			fmt.Fprintf(&b, "   %s\n", dimStyle.Render("↳ "+truncate(reply.Body, 26)))
-			line++
+			block.lines = append(block.lines, "   "+dimStyle.Render("↳ "+truncate(reply.Body, 26)))
 		}
-		b.WriteString("\n")
-		line++
+		block.lines = append(block.lines, "")
+		blocks = append(blocks, block)
 	}
-	if count == 0 {
-		b.WriteString(dimStyle.Render("None on this file. Press c on a line to add one."))
+	return blocks
+}
+
+// commentStarts maps each thread to the line where its block begins in the
+// comments pane. It uses the same blocks as rendering and click handling so
+// scrolling follows the layout the user sees and clicks.
+func (m *model) commentStarts() map[string]int {
+	starts := make(map[string]int)
+	line := 2 // the title and the blank line below it
+	for _, block := range m.commentBlocks() {
+		starts[block.comment.ID] = line
+		for _, text := range block.lines {
+			line += 1 + strings.Count(text, "\n")
+		}
 	}
-	return b.String(), starts
+	return starts
 }
 
 func (m model) commentsView() string {
-	text, _ := m.commentsLayout()
-	return text
+	var b strings.Builder
+	b.WriteString(titleStyle.Render("COMMENTS") + "\n\n")
+	blocks := m.commentBlocks()
+	if len(blocks) == 0 {
+		if _, ok := m.currentFile(); !ok {
+			b.WriteString(dimStyle.Render("No file selected."))
+		} else {
+			b.WriteString(dimStyle.Render("None on this file. Press c on a line to add one."))
+		}
+		return b.String()
+	}
+	for _, block := range blocks {
+		b.WriteString(strings.Join(block.lines, "\n") + "\n")
+	}
+	return b.String()
 }
 
 // scrollComments applies the pane offset before fitHeight caps the result to
@@ -329,6 +407,16 @@ func (m model) scrollComments(height int) string {
 	start := min(max(m.commentOffset, 0), maxOffset)
 	end := min(len(lines), start+height)
 	return strings.Join(lines[start:end], "\n")
+}
+
+func (m model) helpOverlay() string {
+	lines := []string{titleStyle.Render("Keyboard help"), ""}
+	for _, hint := range strings.Split(m.footerHints(), " · ") {
+		lines = append(lines, dimStyle.Render(hint))
+	}
+	lines = append(lines, "", dimStyle.Render("any key or esc close"))
+	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left, lines...))
+	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
 }
 
 func (m model) editorOverlay() string {
