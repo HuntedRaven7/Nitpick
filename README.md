@@ -71,6 +71,7 @@ Nitpick detects agents by looking for their binaries on `PATH`. Sessions come fr
 | `claude` | `~/.claude/projects/**/*.jsonl` | `claude -p --resume <id> --permission-mode acceptEdits <prompt>` |
 | `codex` | `~/.codex/sessions/**/*.jsonl` | `codex exec resume <id> <prompt>` |
 | `pi` | `~/.pi/agent/sessions/**/*.jsonl` | `pi --print --session <id> <prompt>` |
+| `cursor` | `~/.cursor/projects/<workspace>/agent-transcripts/**/*.jsonl` | `cursor-agent -p --resume <id> <prompt>` |
 | `gemini` | `~/.gemini/tmp/<project>/chats/*.json` or `*.jsonl` | `gemini -p --approval-mode auto_edit --resume <id> <prompt>` |
 
 Nitpick filters sessions to the repository root, including sessions started in subdirectories or through symlinks. A `New session` choice leaves out the resume flag.
@@ -104,6 +105,7 @@ The agent names use these Nerd Font v3 glyphs:
 | `claude` | `U+F005` | `nf-fa-star` |
 | `codex` | `U+F121` | `nf-fa-code` |
 | `pi` | `U+F1EC` | `nf-fa-calculator` |
+| `cursor` | `U+F245` | `nf-fa-mouse-pointer` |
 | `gemini` | `U+F185` | `nf-fa-sun` |
 | `aider` | `U+F075` | `nf-fa-comment` |
 
@@ -115,6 +117,7 @@ Override a glyph when your font maps it differently, for example `NITPICK_ICON_P
 | `NITPICK_CLAUDE_PROJECTS_DIR` | Override Claude session directory |
 | `NITPICK_CODEX_SESSIONS_DIR` | Override Codex session directory |
 | `NITPICK_PI_SESSION_DIR` | Override Pi session directory |
+| `NITPICK_CURSOR_PROJECTS_DIR` | Override Cursor projects directory (defaults to `~/.cursor/projects`) |
 | `NITPICK_GEMINI_APPROVAL_MODE` | Gemini approval mode, default `auto_edit` |
 | `NITPICK_AIDER_CHAT_HISTORY_FILE` | Override aider chat history file, default `.aider.chat.history.md` in the repo |
 | `NITPICK_GEMINI_SESSIONS_DIR` | Override Gemini session directory |
