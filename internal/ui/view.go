@@ -115,7 +115,7 @@ func (m model) footerView() string {
 	case screenHarness:
 		hints = "j/k move · enter select · esc back · q quit"
 	case screenSession:
-		hints = "j/k move · enter send · i enter session ID · esc back · q quit"
+		hints = "type to filter by title/ID · ↑/↓ move · enter send · esc clear/back · i manual ID when empty · q quit"
 	case screenSessionID:
 		hints = "type a session ID · enter send · esc back"
 	case screenSending:

@@ -101,7 +101,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if key == "ctrl+c" {
 			return m, tea.Quit
 		}
-		if key == "q" && m.screen != screenSending && m.screen != screenRef && m.screen != screenSessionID {
+		if key == "q" && m.screen != screenSending && m.screen != screenRef && m.screen != screenSessionID &&
+			!(m.screen == screenSession && m.sessionFilter != "") {
 			return m, tea.Quit
 		}
 
@@ -289,14 +290,34 @@ func (m *model) updateHarness(msg tea.KeyPressMsg, key string) (tea.Model, tea.C
 
 func (m *model) updateSession(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cmd) {
 	if key == "esc" {
+		if m.sessionFilter != "" {
+			m.sessionFilter = ""
+			m.buildSessionItems()
+			return m, nil
+		}
 		m.screen = screenHarness
 		return m, nil
 	}
-	if key == "i" {
+	if key == "backspace" && m.sessionFilter != "" {
+		runes := []rune(m.sessionFilter)
+		m.sessionFilter = string(runes[:len(runes)-1])
+		m.buildSessionItems()
+		return m, nil
+	}
+	if key == "i" && m.sessionFilter == "" && len(m.sessions) == 0 {
 		m.sessionIDBuf = ""
 		m.screen = screenSessionID
 		m.status = "type a session ID, then Enter"
 		return m, nil
+	}
+	if text := keyText(key); text != "" {
+		// Browsing keeps its single-letter shortcuts. Once a filter is active,
+		// every typed character belongs to the filter.
+		if m.sessionFilter != "" || (text != "j" && text != "k" && text != "q") {
+			m.sessionFilter += text
+			m.buildSessionItems()
+			return m, nil
+		}
 	}
 	var cmd tea.Cmd
 	m.sessionList, cmd = m.sessionList.Update(msg)
@@ -611,10 +632,21 @@ func (m *model) beginSend() {
 }
 
 func (m *model) buildSessionItems() {
-	items := []list.Item{
-		choice{title: "＋ New session", desc: "start a fresh conversation with these comments", id: ""},
+	title := "Choose a session"
+	query := strings.ToLower(strings.TrimSpace(m.sessionFilter))
+	if query != "" {
+		title += "  /" + m.sessionFilter
+	}
+	m.sessionList.Title = title
+
+	items := make([]list.Item, 0, len(m.sessions)+1)
+	if query == "" {
+		items = append(items, choice{title: "＋ New session", desc: "start a fresh conversation with these comments", id: ""})
 	}
 	for _, s := range m.sessions {
+		if query != "" && !strings.Contains(strings.ToLower(s.Title), query) && !strings.Contains(strings.ToLower(s.ID), query) {
+			continue
+		}
 		id := s.ID
 		if len(id) > 18 {
 			id = id[:18] + "…"
@@ -622,4 +654,5 @@ func (m *model) buildSessionItems() {
 		items = append(items, choice{title: s.Title, desc: id + " · " + s.UpdatedAt.Format("Jan 2 15:04"), id: s.ID})
 	}
 	m.sessionList.SetItems(items)
+	m.sessionList.GoToStart()
 }
