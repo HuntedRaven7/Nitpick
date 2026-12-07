@@ -106,6 +106,29 @@ func TestCommentsPaneScrollsWithJK(t *testing.T) {
 	}
 }
 
+func TestClickCommentUsesScrolledRows(t *testing.T) {
+	m := scrollModel(t, 15)
+	for i := 0; i < 5; i++ {
+		m = press(m, 'j')
+	}
+	if m.commentOffset == 0 {
+		t.Fatal("navigation did not scroll the comments pane")
+	}
+	c, ok := m.selectedComment()
+	if !ok {
+		t.Fatal("no thread under the cursor after navigation")
+	}
+	row := m.commentStarts()[c.ID] - m.commentOffset
+	if row < 0 || row >= m.innerHeight() {
+		t.Fatalf("thread row %d outside the pane (offset %d, height %d)", row, m.commentOffset, m.innerHeight())
+	}
+	m = send(m, reviewClick(m, clickComments, row))
+	got, ok := m.selectedComment()
+	if !ok || got.ID != c.ID {
+		t.Fatalf("click at scrolled row %d selected %q, want %s", row, got.ID, c.ID)
+	}
+}
+
 func TestReviewViewReflectsCommentScroll(t *testing.T) {
 	m := scrollModel(t, 15)
 	top := ansi.Strip(m.reviewView())
