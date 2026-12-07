@@ -71,6 +71,7 @@ Nitpick detects agents by looking for their binaries on `PATH`. Sessions come fr
 | `claude` | `~/.claude/projects/**/*.jsonl` | `claude -p --resume <id> --permission-mode acceptEdits <prompt>` |
 | `codex` | `~/.codex/sessions/**/*.jsonl` | `codex exec resume <id> <prompt>` |
 | `pi` | `~/.pi/agent/sessions/**/*.jsonl` | `pi --print --session <id> <prompt>` |
+| `cline` | `cline history --json` | `cline --id <id> <prompt>` |
 | `cursor` | `~/.cursor/projects/<workspace>/agent-transcripts/**/*.jsonl` | `cursor-agent -p --resume <id> <prompt>` |
 | `gemini` | `~/.gemini/tmp/<project>/chats/*.json` or `*.jsonl` | `gemini -p --approval-mode auto_edit --resume <id> <prompt>` |
 

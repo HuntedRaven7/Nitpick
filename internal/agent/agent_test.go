@@ -2,11 +2,13 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -145,6 +147,50 @@ func TestOpencodeListSessions(t *testing.T) {
 	}
 	if sessions[0].ID != "ses_1" || sessions[0].Title != "Fix parser" {
 		t.Errorf("session = %+v", sessions[0])
+	}
+}
+
+func TestClineListSessions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fixture")
+	}
+	root := t.TempDir()
+	other := t.TempDir()
+	bin := t.TempDir()
+	payload := fmt.Sprintf(`[
+{"sessionId":"cline-1","cwd":%q,"workspaceRoot":%q,"prompt":"fix the parser","updatedAt":"2026-01-02T03:04:05Z","metadata":{"title":"Fix parser"}},
+{"sessionId":"cline-2","cwd":%q,"workspaceRoot":%q,"prompt":"explain this","updatedAt":"2026-01-03T03:04:05Z","title":"Inferred title"},
+{"sessionId":"cline-3","cwd":%q,"workspaceRoot":%q,"prompt":"a long prompt to fall back on","updatedAt":"2026-01-01T03:04:05Z"},
+{"sessionId":"cline-other","cwd":%q,"workspaceRoot":%q,"prompt":"not this repo","updatedAt":"2026-01-04T03:04:05Z"}
+]`, root, root, filepath.Join(root, "sub"), root, root, root, other, other)
+	if err := os.WriteFile(filepath.Join(bin, "history.json"), []byte(payload), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\ncat " + filepath.Join(bin, "history.json") + "\n"
+	if err := os.WriteFile(filepath.Join(bin, "cline"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	if !(Cline{}).Detect() {
+		t.Fatal("cline should be detected")
+	}
+	sessions, err := (Cline{}).ListSessions(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Session{
+		{ID: "cline-2", Title: "Inferred title", Directory: filepath.Join(root, "sub"), UpdatedAt: time.Date(2026, 1, 3, 3, 4, 5, 0, time.UTC)},
+		{ID: "cline-1", Title: "Fix parser", Directory: root, UpdatedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)},
+		{ID: "cline-3", Title: "a long prompt to fall back on", Directory: root, UpdatedAt: time.Date(2026, 1, 1, 3, 4, 5, 0, time.UTC)},
+	}
+	if len(sessions) != len(want) {
+		t.Fatalf("got %d sessions: %+v", len(sessions), sessions)
+	}
+	for i := range want {
+		if sessions[i] != want[i] {
+			t.Errorf("session %d = %+v, want %+v", i, sessions[i], want[i])
+		}
 	}
 }
 
