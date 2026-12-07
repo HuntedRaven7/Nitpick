@@ -50,8 +50,6 @@ func (m *model) render() string {
 			body = m.refView()
 		case screenReview:
 			body = m.reviewView()
-		case screenHarness:
-			body = m.pickerView(m.harnessList.View())
 		case screenSession:
 			body = m.pickerView(m.sessionList.View())
 		case screenSessionID:
@@ -110,10 +108,8 @@ func (m model) footerView() string {
 		}
 	case screenRef:
 		hints = "type a ref · enter confirm · esc back"
-	case screenHarness:
-		hints = "j/k move · enter select · esc back · q quit"
 	case screenSession:
-		hints = "j/k move · enter send · i enter session ID · esc back · q quit"
+		hints = "j/k move · enter send · i enter session ID for highlighted agent · esc back · q quit"
 	case screenSessionID:
 		hints = "type a session ID · enter send · esc back"
 	case screenSending:
@@ -148,7 +144,10 @@ func (m model) refView() string {
 }
 
 func (m model) sessionIDView() string {
-	label := "Session ID for " + m.chosen.Name()
+	label := "Session ID"
+	if m.chosen != nil {
+		label += " for " + m.chosen.Name()
+	}
 	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left,
 		titleStyle.Render(label),
 		"",

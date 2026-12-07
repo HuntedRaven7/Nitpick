@@ -13,6 +13,7 @@ type Session struct {
 	Title     string
 	Directory string
 	UpdatedAt time.Time
+	AgentID   string // ID of the harness that owns this session
 }
 
 // Harness is the single seam every supported agent implements.
