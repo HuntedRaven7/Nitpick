@@ -68,10 +68,53 @@ func TestPiSessionsIn(t *testing.T) {
 	}
 }
 
+func TestContinueSessionsIn(t *testing.T) {
+	root := t.TempDir()
+	base := t.TempDir()
+	writeSession(t, filepath.Join(base, "sessions.json"), `[{"sessionId":"cn-1","title":"Fix the parser","dateCreated":"2026-01-02T03:04:05Z","workspaceDirectory":"`+root+`"},{"sessionId":"cn-2","title":"Other repo","dateCreated":"2026-01-02T03:04:05Z","workspaceDirectory":"`+t.TempDir()+`"}]`)
+	writeSession(t, filepath.Join(base, "cn-1.json"), `{"sessionId":"cn-1","title":"Fix the parser","workspaceDirectory":"`+root+`","history":[{"message":{"role":"user","content":[{"type":"text","text":"please fix the parser"}]}}]}`)
+	writeSession(t, filepath.Join(base, "cn-2.json"), `{"sessionId":"cn-2","title":"Other repo","workspaceDirectory":"`+t.TempDir()+`","history":[]}`)
+	writeSession(t, filepath.Join(base, "cn-3.json"), `{"workspaceDirectory":"`+root+`","history":[{"message":{"role":"user","content":"why this loop?"}}]}`)
+
+	sessions, err := continueSessionsIn(base, root)
+	if err != nil || len(sessions) != 2 {
+		t.Fatalf("got %v, %v", sessions, err)
+	}
+	byID := map[string]Session{}
+	for _, session := range sessions {
+		byID[session.ID] = session
+	}
+	first := byID["cn-1"]
+	if first.ID != "cn-1" || first.Title != "Fix the parser" || first.Directory != root || first.UpdatedAt.Year() != 2026 {
+		t.Errorf("session = %+v", first)
+	}
+	fallback := byID["cn-3"]
+	if fallback.ID != "cn-3" || fallback.Title != "why this loop?" || fallback.UpdatedAt.IsZero() {
+		t.Errorf("session = %+v", fallback)
+	}
+}
+
+func TestContinueListSessionsUsesGlobalDir(t *testing.T) {
+	global := t.TempDir()
+	t.Setenv("CONTINUE_GLOBAL_DIR", global)
+	root := t.TempDir()
+	base := filepath.Join(global, "sessions")
+	writeSession(t, filepath.Join(base, "cn-4.json"), `{"sessionId":"cn-4","title":"From global dir","workspaceDirectory":"`+root+`","history":[]}`)
+
+	h, ok := ByID("continue")
+	if !ok {
+		t.Fatal("continue is not registered in agent.All")
+	}
+	sessions, err := h.ListSessions(root)
+	if err != nil || len(sessions) != 1 || sessions[0].ID != "cn-4" {
+		t.Fatalf("got %v, %v", sessions, err)
+	}
+}
+
 func TestMissingSessionDirIsEmpty(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "nope")
 	for _, check := range []func(string, string) ([]Session, error){
-		claudeSessionsIn, codexSessionsIn, piSessionsIn,
+		claudeSessionsIn, codexSessionsIn, piSessionsIn, continueSessionsIn,
 	} {
 		sessions, err := check(missing, t.TempDir())
 		if err != nil || len(sessions) != 0 {

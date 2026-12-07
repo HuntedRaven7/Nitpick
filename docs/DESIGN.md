@@ -11,11 +11,11 @@ cmd/nitpick/main.go          flags, repo root, wiring
 internal/gitx/               repo root, diff acquisition (working tree / staged / ref)
 internal/diffx/              unified-diff parser -> File/Hunk/Line
 internal/review/             Comment, Review, save/load, prompt formatting
-internal/agent/              Harness interface, registry, 4 adapters, session models
+internal/agent/              Harness interface, registry, 5 adapters, session models
 internal/ui/                 Bubble Tea model, screens, views, key handling
 ```
 
-`Harness` is implemented four times, so the interface earns its keep. UI depends only
+`Harness` is implemented five times, so the interface earns its keep. UI depends only
 on the interface; adding a harness is one file plus one registration line.
 
 ## Shape B — one app package with `switch harnessID`
@@ -65,7 +65,8 @@ agents, icons) -> `session` (that harness's sessions for this repo) -> `sending`
 ## Delivery
 
 Headless continue: `opencode run --session ID`, `claude -p --resume ID`,
-`codex exec resume ID`, `pi --session ID --print`. All with `cmd.Dir = repoRoot`.
+`codex exec resume ID`, `pi --session ID --print`, `cn -p --fork ID`.
+All with `cmd.Dir = repoRoot`.
 `--dry-run` prints the prompt instead of sending (used for safe local verification).
 
 ## Full-file view
