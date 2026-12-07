@@ -29,7 +29,9 @@ var (
 // View satisfies tea.Model. The rendering itself lives in render so the rest
 // of the UI can stay in plain strings.
 func (m *model) View() tea.View {
-	return tea.NewView(m.render())
+	v := tea.NewView(m.render())
+	v.MouseMode = tea.MouseModeCellMotion
+	return v
 }
 
 func (m *model) render() string {
@@ -327,36 +329,57 @@ func (m model) filesView() string {
 	return b.String()
 }
 
-func (m model) commentsView() string {
-	var b strings.Builder
-	b.WriteString(titleStyle.Render("COMMENTS") + "\n\n")
+// commentBlock is one comment as drawn in the comments pane. The view and the
+// click handler share it so a click always lands on the block it points at.
+type commentBlock struct {
+	comment review.Comment
+	lines   []string
+}
+
+func (m *model) commentBlocks() []commentBlock {
 	f, ok := m.currentFile()
 	if !ok {
-		b.WriteString(dimStyle.Render("No file selected."))
-		return b.String()
+		return nil
 	}
-	count := 0
+	var blocks []commentBlock
 	for _, c := range m.review.Comments {
 		if c.File != f.Path {
 			continue
 		}
-		count++
 		bodyStyle := commentStyle
-		if c.Resolved {
-			bodyStyle = dimStyle
-		}
 		state := ""
 		if c.Resolved {
+			bodyStyle = dimStyle
 			state = " ✓ resolved"
 		}
-		fmt.Fprintf(&b, "%s %s%s\n%s%s\n", commentStyle.Render(fmt.Sprintf("L%d", c.Line)), accentStyle.Render(c.File), state, bodyStyle.Render(truncate(c.Body, 30)), threadMarker([]review.Comment{c}))
+		marker := threadMarker([]review.Comment{c})
+		block := commentBlock{comment: c, lines: []string{
+			fmt.Sprintf("%s %s%s", commentStyle.Render(fmt.Sprintf("L%d", c.Line)), accentStyle.Render(c.File), state),
+			bodyStyle.Render(truncate(c.Body, 30)) + marker,
+		}}
 		for _, reply := range c.Replies {
-			fmt.Fprintf(&b, "   %s\n", dimStyle.Render("↳ "+truncate(reply.Body, 26)))
+			block.lines = append(block.lines, "   "+dimStyle.Render("↳ "+truncate(reply.Body, 26)))
 		}
-		b.WriteString("\n")
+		block.lines = append(block.lines, "")
+		blocks = append(blocks, block)
 	}
-	if count == 0 {
-		b.WriteString(dimStyle.Render("None on this file. Press c on a line to add one."))
+	return blocks
+}
+
+func (m model) commentsView() string {
+	var b strings.Builder
+	b.WriteString(titleStyle.Render("COMMENTS") + "\n\n")
+	blocks := m.commentBlocks()
+	if len(blocks) == 0 {
+		if _, ok := m.currentFile(); !ok {
+			b.WriteString(dimStyle.Render("No file selected."))
+		} else {
+			b.WriteString(dimStyle.Render("None on this file. Press c on a line to add one."))
+		}
+		return b.String()
+	}
+	for _, block := range blocks {
+		b.WriteString(strings.Join(block.lines, "\n") + "\n")
 	}
 	return b.String()
 }

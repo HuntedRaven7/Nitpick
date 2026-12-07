@@ -23,6 +23,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.resize()
 		return m, nil
 
+	case tea.MouseClickMsg:
+		return m.handleMouseClick(msg)
+
 	case diffLoadedMsg:
 		m.loading = false
 		if msg.err != nil {
