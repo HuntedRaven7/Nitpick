@@ -1,0 +1,49 @@
+name: Bug report
+description: Something in Nitpick is not working.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Fill in what you saw, what you expected, and how
+        to reproduce it. Do not include tokens or session secrets.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the problem and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: |
+        Include the diff source, flags, and keys pressed. `--dry-run`
+        reproduces most review problems without contacting an agent.
+      placeholder: |
+        1. Run `./nitpick --source working-tree --dry-run`
+        2. Press ...
+        3. See ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Release tag or commit SHA you built from.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, terminal, font, and installed agent CLIs.
+      placeholder: "Linux, Kitty with Nerd Font, opencode and claude installed"
+  - type: textarea
+    id: output
+    attributes:
+      label: Relevant output
+      description: Status-line errors, dry-run output, or logs. Trim secrets.
+      render: text
