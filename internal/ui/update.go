@@ -198,6 +198,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateFileAction(msg, key)
 		case screenConfirmDiscard:
 			return m.updateConfirmDiscard(key)
+		case screenConfirmResolveAll:
+			return m.updateConfirmResolveAll(key)
 		case screenConfirmSend:
 			return m.updateConfirmSend(key)
 		case screenSessionID:
@@ -395,6 +397,8 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 	case "v":
 		m.toggleResolveAtCursor()
 		return m, nil
+	case "V", "shift+v":
+		return m.openResolveAllConfirmation()
 	case "N", "shift+n":
 		m.jumpToNextUnresolved()
 		return m, nil
@@ -423,6 +427,16 @@ func (m *model) sessionHarness() agent.Harness {
 		}
 	}
 	return m.chosen
+}
+
+// openResolveAllConfirmation asks before resolving every unresolved thread.
+func (m *model) openResolveAllConfirmation() (tea.Model, tea.Cmd) {
+	if len(review.Unresolved(m.review)) == 0 {
+		m.status = "no unresolved threads to resolve"
+		return m, nil
+	}
+	m.screen = screenConfirmResolveAll
+	return m, nil
 }
 
 func (m *model) openActionMenu() (tea.Model, tea.Cmd) {
@@ -474,6 +488,24 @@ func (m *model) updateConfirmDiscard(key string) (tea.Model, tea.Cmd) {
 	if key == "esc" || key == "n" || key == "enter" {
 		m.screen = screenReview
 		m.status = "discard cancelled"
+	}
+	return m, nil
+}
+
+// updateConfirmResolveAll requires an explicit y. Enter, esc and n all cancel.
+func (m *model) updateConfirmResolveAll(key string) (tea.Model, tea.Cmd) {
+	if key == "y" {
+		n := m.review.ResolveAll()
+		m.saveDraft()
+		m.refreshView()
+		m.screen = screenReview
+		m.status = fmt.Sprintf("resolved %d thread(s)", n)
+		return m, nil
+	}
+	if key == "esc" || key == "n" || key == "enter" {
+		m.screen = screenReview
+		m.status = "resolve all cancelled"
+		return m, nil
 	}
 	return m, nil
 }

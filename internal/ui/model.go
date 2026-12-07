@@ -33,6 +33,7 @@ const (
 	screenWorktree
 	screenFileAction
 	screenConfirmDiscard
+	screenConfirmResolveAll
 	screenConfirmSend
 	screenDraft
 	screenDraftName

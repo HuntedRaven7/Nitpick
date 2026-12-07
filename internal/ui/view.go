@@ -65,6 +65,8 @@ func (m *model) render() string {
 			body = m.pickerView(m.actionList.View())
 		case screenConfirmDiscard:
 			body = m.confirmDiscardView()
+		case screenConfirmResolveAll:
+			body = m.confirmResolveAllView()
 		case screenConfirmSend:
 			body = m.confirmSendView()
 		case screenSessionID:
@@ -140,14 +142,16 @@ func (m model) footerHints() string {
 		hints = "j/k worktrees · enter review selected · q quit"
 	case screenReview:
 		if m.fileView {
-			hints = "j/k file lines · J/K or wheel scroll comments · enter open file · esc back to diff · n/p files · N next unresolved · c comment · r reply · v resolve · e edit · d delete · a actions · D drafts · s send · q quit"
+			hints = "j/k file lines · J/K or wheel scroll comments · enter open file · esc back to diff · n/p files · N next unresolved · c comment · r reply · v resolve · V resolve all · e edit · d delete · a actions · D drafts · s send · q quit"
 		} else {
-			hints = "j/k diff lines · w word diff · J/K or wheel scroll comments · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · N next unresolved · c comment · r reply · v resolve · e edit · d delete · a actions · D drafts · s send · q quit"
+			hints = "j/k diff lines · w word diff · J/K or wheel scroll comments · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · N next unresolved · c comment · r reply · v resolve · V resolve all · e edit · d delete · a actions · D drafts · s send · q quit"
 		}
 	case screenFileAction:
 		hints = "j/k move · enter run action · esc back · q quit"
 	case screenConfirmDiscard:
 		hints = "y confirm discard · enter/esc/n cancel"
+	case screenConfirmResolveAll:
+		hints = "y confirm resolve all · enter/esc/n cancel"
 	case screenConfirmSend:
 		hints = "y/enter send · esc/n cancel"
 	case screenRef:
@@ -192,6 +196,17 @@ func (m model) confirmDiscardView() string {
 		errorStyle.Render(fmt.Sprintf("Discard changes to %s?", m.pendingPath)),
 		"",
 		dimStyle.Render("This cannot be undone."),
+		"",
+		dimStyle.Render("y confirm · enter/esc/n cancel")))
+	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
+}
+
+func (m model) confirmResolveAllView() string {
+	count := len(review.Unresolved(m.review))
+	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left,
+		titleStyle.Render(fmt.Sprintf("Resolve all %d unresolved thread(s)?", count)),
+		"",
+		dimStyle.Render("Resolved threads stay visible but are left out of the agent prompt."),
 		"",
 		dimStyle.Render("y confirm · enter/esc/n cancel")))
 	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)

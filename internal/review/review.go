@@ -115,6 +115,19 @@ func (r *Review) SetResolved(id string, resolved bool) bool {
 	return false
 }
 
+// ResolveAll marks every unresolved thread resolved and returns how many
+// threads changed. Already-resolved threads are left untouched.
+func (r *Review) ResolveAll() int {
+	n := 0
+	for i := range r.Comments {
+		if !r.Comments[i].Resolved {
+			r.Comments[i].Resolved = true
+			n++
+		}
+	}
+	return n
+}
+
 // Unresolved returns the threads the agent still needs to address.
 func Unresolved(r Review) []Comment {
 	var out []Comment
