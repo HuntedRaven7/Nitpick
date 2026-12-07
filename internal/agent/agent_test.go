@@ -115,6 +115,7 @@ func TestMissingSessionDirIsEmpty(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "nope")
 	for _, check := range []func(string, string) ([]Session, error){
 		claudeSessionsIn, codexSessionsIn, piSessionsIn, continueSessionsIn,
+		claudeSessionsIn, codexSessionsIn, piSessionsIn, cursorSessionsIn,
 	} {
 		sessions, err := check(missing, t.TempDir())
 		if err != nil || len(sessions) != 0 {

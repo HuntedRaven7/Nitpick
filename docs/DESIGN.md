@@ -66,6 +66,8 @@ agents, icons) -> `session` (that harness's sessions for this repo) -> `sending`
 
 Headless continue: `opencode run --session ID`, `claude -p --resume ID`,
 `codex exec resume ID`, `pi --session ID --print`, `cn -p --fork ID`.
+`codex exec resume ID`, `pi --session ID --print`, `cursor-agent -p --resume ID`.
+`codex exec resume ID`, `pi --session ID --print`, `gemini -p --resume ID`. All with `cmd.Dir = repoRoot`.
 All with `cmd.Dir = repoRoot`.
 `--dry-run` prints the prompt instead of sending (used for safe local verification).
 

@@ -11,7 +11,7 @@ import (
 func TestSendCommands(t *testing.T) {
 	bin := t.TempDir()
 	logFile := filepath.Join(bin, "args.log")
-	for _, name := range []string{"opencode", "claude", "codex", "pi", "cn"} {
+	for _, name := range []string{"opencode", "claude", "codex", "pi", "cn", "cursor-agent", "gemini", "aider"} {
 		script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + logFile + "\n"
 		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
 			t.Fatal(err)
@@ -36,6 +36,9 @@ func TestSendCommands(t *testing.T) {
 		"exec resume ses_42 explain this",
 		"--print --session ses_42 explain this",
 		"-p --fork ses_42 explain this",
+		"-p --resume ses_42 explain this",
+		"-p --approval-mode auto_edit --resume ses_42 explain this",
+		"--yes-always --restore-chat-history --chat-history-file .aider.chat.history.md --message explain this",
 	}
 	if len(lines) != len(want) {
 		t.Fatalf("got %d commands: %q", len(lines), lines)
