@@ -37,6 +37,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.loadErr = nil
 		m.fileIdx = 0
 		m.fileOffset = 0
+		m.commentOffset = 0
 		m.lineIdx = m.firstInterestingLine()
 		m.fileView = false
 		m.fileLines = nil
@@ -93,9 +94,41 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.screen = screenDone
 		if msg.err != nil {
 			m.status = "delivery failed"
-		} else {
-			m.status = "comments sent"
+			return m, nil
 		}
+		m.status = "comments sent"
+		ids := review.DoneThreadIDs(m.streamOutput, m.sendThreads)
+		if len(ids) > 0 {
+			marked := make(map[string]bool, len(ids))
+			for _, id := range ids {
+				marked[id] = true
+			}
+			m.pendingResolve = nil
+			for _, c := range m.sendThreads {
+				if marked[c.ID] {
+					m.pendingResolve = append(m.pendingResolve, c)
+				}
+			}
+			m.screen = screenResolve
+			m.status = fmt.Sprintf("agent marked %d thread(s) done — resolve?", len(m.pendingResolve))
+		}
+		return m, nil
+
+	case tea.MouseWheelMsg:
+		// The wheel pages the comments pane during review; editing and the
+		// other screens keep their own input handling.
+		if m.screen != screenReview || m.loading || m.editing {
+			return m, nil
+		}
+		switch msg.Button {
+		case tea.MouseWheelUp:
+			m.commentOffset--
+		case tea.MouseWheelDown:
+			m.commentOffset++
+		default:
+			return m, nil
+		}
+		m.clampCommentOffset()
 		return m, nil
 
 	case tea.KeyPressMsg:
@@ -171,6 +204,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateConfirmSend(key)
 		case screenSessionID:
 			return m.updateSessionID(key)
+		case screenResolve:
+			return m.updateResolve(key)
 		case screenDone:
 			if key == "esc" || key == "enter" {
 				m.screen = screenReview
@@ -283,6 +318,14 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 	case "k", "up":
 		m.moveLine(-1)
 		return m, nil
+	case "J", "shift+j":
+		m.commentOffset++
+		m.clampCommentOffset()
+		return m, nil
+	case "K", "shift+k":
+		m.commentOffset--
+		m.clampCommentOffset()
+		return m, nil
 	case "g":
 		if m.fileView {
 			m.fileLineIdx = 0
@@ -309,6 +352,13 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 	case "esc":
 		if m.fileView {
 			m.closeFileView()
+		}
+		return m, nil
+	case "w":
+		if !m.fileView {
+			m.wordDiff = !m.wordDiff
+			m.status = map[bool]string{true: "word-level diff", false: "line-based diff"}[m.wordDiff]
+			m.refreshView()
 		}
 		return m, nil
 	case "ctrl+d":
@@ -455,6 +505,34 @@ func (m *model) updateConfirmResolveAll(key string) (tea.Model, tea.Cmd) {
 	if key == "esc" || key == "n" || key == "enter" {
 		m.screen = screenReview
 		m.status = "resolve all cancelled"
+		return m, nil
+	}
+	return m, nil
+}
+
+// updateResolve applies the resolution offer built from streamed agent output.
+// The offer is never applied without an explicit confirmation keypress.
+func (m *model) updateResolve(key string) (tea.Model, tea.Cmd) {
+	if key != "y" && key != "enter" && key != "n" && key != "esc" {
+		return m, nil
+	}
+	count := 0
+	if key == "y" || key == "enter" {
+		for _, c := range m.pendingResolve {
+			if m.review.SetResolved(c.ID, true) {
+				count++
+			}
+		}
+		m.saveDraft()
+		m.refreshView()
+	}
+	m.pendingResolve = nil
+	m.sendThreads = nil
+	m.screen = screenDone
+	if count > 0 {
+		m.status = fmt.Sprintf("comments sent · %d thread(s) resolved", count)
+	} else {
+		m.status = "comments sent · threads left unresolved"
 	}
 	return m, nil
 }
@@ -720,14 +798,17 @@ func (m *model) changeFile(delta int) {
 	}
 	m.fileIdx = (m.fileIdx + delta + files) % files
 	m.clampFileOffset()
+	m.commentOffset = 0
 	if m.fileView {
 		if m.loadFileLines() {
 			m.setFileContent()
 		}
+		m.ensureCommentVisible()
 		return
 	}
 	m.lineIdx = m.firstInterestingLine()
 	m.setDiffContent()
+	m.ensureCommentVisible()
 }
 
 func (m *model) openFileView() {
@@ -796,6 +877,7 @@ func (m *model) refreshView() {
 	} else {
 		m.setDiffContent()
 	}
+	m.ensureCommentVisible()
 }
 
 func (m *model) openEditor(newComment bool) tea.Cmd {
@@ -899,6 +981,16 @@ func (m *model) submitEditor() {
 
 // commentAtCursor returns the first thread pinned to the line under the cursor.
 func (m *model) commentAtCursor() (review.Comment, bool) {
+	c, ok := m.selectedComment()
+	if !ok {
+		m.status = "no comment on this line"
+	}
+	return c, ok
+}
+
+// selectedComment finds the thread at the cursor without writing status. It
+// is safe to call during navigation.
+func (m *model) selectedComment() (review.Comment, bool) {
 	f, ok := m.currentFile()
 	if !ok {
 		return review.Comment{}, false
@@ -918,10 +1010,38 @@ func (m *model) commentAtCursor() (review.Comment, bool) {
 	}
 	at := m.review.At(f.Path, lineNo)
 	if len(at) == 0 {
-		m.status = "no comment on this line"
 		return review.Comment{}, false
 	}
 	return at[0], true
+}
+
+// clampCommentOffset keeps the pane from scrolling past its content and
+// re-clamps after a resize changes the live pane height.
+func (m *model) clampCommentOffset() {
+	lines := strings.Split(strings.TrimSuffix(m.commentsView(), "\n"), "\n")
+	maxOffset := max(0, len(lines)-m.innerHeight())
+	m.commentOffset = min(max(m.commentOffset, 0), maxOffset)
+}
+
+// ensureCommentVisible pages the comments pane so the thread pinned to the
+// cursor line stays in view while j/k move through a diff.
+func (m *model) ensureCommentVisible() {
+	c, ok := m.selectedComment()
+	if !ok {
+		return
+	}
+	starts := m.commentStarts()
+	target, ok := starts[c.ID]
+	if !ok {
+		return
+	}
+	height := max(1, m.innerHeight())
+	if target < m.commentOffset {
+		m.commentOffset = target
+	} else if target >= m.commentOffset+height {
+		m.commentOffset = target - height + 1
+	}
+	m.clampCommentOffset()
 }
 
 func (m *model) toggleResolveAtCursor() {
@@ -1099,6 +1219,9 @@ func (m *model) updateConfirmSend(key string) (tea.Model, tea.Cmd) {
 // beginDelivery records the summary before starting, so an early failure and
 // the streamed view both have the same metadata.
 func (m *model) beginDelivery(sessionID, sessionLabel, prompt string) tea.Cmd {
+	// The prompt was just formatted from this review; keep its item order so
+	// done markers in the output can be mapped back to thread IDs.
+	m.sendThreads = review.Unresolved(m.review)
 	m.result = sendResultMsg{harness: m.chosen.Name(), session: sessionLabel, prompt: prompt}
 	m.streamOutput = ""
 	m.screen = screenSending

@@ -28,6 +28,7 @@ const (
 	screenSession
 	screenSessionID
 	screenSending
+	screenResolve
 	screenDone
 	screenWorktree
 	screenFileAction
@@ -113,7 +114,11 @@ type model struct {
 	fileIdx    int
 	fileOffset int
 	lineIdx    int
-	vp         viewport.Model
+	// commentOffset is the first comment-pane line shown when the thread
+	// list is taller than the pane.
+	commentOffset int
+	vp            viewport.Model
+	wordDiff      bool
 
 	fileView    bool
 	fileLines   []string
@@ -147,6 +152,12 @@ type model struct {
 
 	stream       *agent.Stream
 	streamOutput string
+
+	// sendThreads is the unresolved thread order used by the delivered prompt,
+	// so [N] in agent output maps back to a comment ID. pendingResolve holds
+	// the threads the agent marked done until the reviewer confirms.
+	sendThreads    []review.Comment
+	pendingResolve []review.Comment
 }
 
 // New builds the root model. A pre-set source skips the startup picker.
@@ -333,6 +344,7 @@ func (m *model) resize() {
 	m.editor.SetWidth(centerW)
 	m.editor.SetHeight(min(6, max(3, m.height-12)))
 	m.clampFileOffset()
+	m.clampCommentOffset()
 }
 
 // innerHeight is the number of content rows inside a pane border.
