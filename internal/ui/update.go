@@ -148,6 +148,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateFileAction(msg, key)
 		case screenConfirmDiscard:
 			return m.updateConfirmDiscard(key)
+		case screenConfirmSend:
+			return m.updateConfirmSend(key)
 		case screenSessionID:
 			return m.updateSessionID(key)
 		case screenDone:
@@ -447,7 +449,8 @@ func (m *model) updateSession(msg tea.KeyPressMsg, key string) (tea.Model, tea.C
 			m.status = "dry run — nothing was sent"
 			return m, nil
 		}
-		return m, m.beginDelivery(item.id, item.desc, prompt)
+		m.prepareSend(item.id, item.desc, prompt)
+		return m, nil
 	}
 	return m, cmd
 }
@@ -471,7 +474,8 @@ func (m *model) updateSessionID(key string) (tea.Model, tea.Cmd) {
 			m.status = "dry run — nothing was sent"
 			return m, nil
 		}
-		return m, m.beginDelivery(id, sessionTitle(id), prompt)
+		m.prepareSend(id, sessionTitle(id), prompt)
+		return m, nil
 	case "esc":
 		m.screen = screenSession
 		return m, nil
@@ -794,6 +798,30 @@ func (m *model) deleteAtCursor() {
 	m.saveDraft()
 	m.refreshView()
 	m.status = "comment deleted"
+}
+
+// prepareSend holds the delivery for review. No command is returned here: the
+// agent is only contacted after the reviewer confirms.
+func (m *model) prepareSend(sessionID, sessionLabel, prompt string) {
+	m.pending = pendingSend{sessionID: sessionID, sessionLabel: sessionLabel, prompt: prompt}
+	m.screen = screenConfirmSend
+	m.status = "confirm before sending"
+}
+
+// updateConfirmSend requires one explicit key to dispatch; escape (or n)
+// cancels without contacting the agent.
+func (m *model) updateConfirmSend(key string) (tea.Model, tea.Cmd) {
+	switch key {
+	case "y", "enter":
+		p := m.pending
+		m.pending = pendingSend{}
+		return m, m.beginDelivery(p.sessionID, p.sessionLabel, p.prompt)
+	case "esc", "n":
+		m.pending = pendingSend{}
+		m.screen = screenReview
+		m.status = "send cancelled"
+	}
+	return m, nil
 }
 
 // beginDelivery records the summary before starting, so an early failure and

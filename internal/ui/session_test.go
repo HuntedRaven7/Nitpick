@@ -66,11 +66,16 @@ func TestUnifiedSessionPicker(t *testing.T) {
 	if m.chosen == nil || m.chosen.ID() != "claude" {
 		t.Fatalf("chosen = %v, want claude", m.chosen)
 	}
-	if cmd == nil {
-		t.Fatal("selecting a session produced no send command")
+	if m.screen != screenConfirmSend || cmd != nil {
+		t.Fatalf("screen = %v, cmd = %v, want confirm screen and no dispatch", m.screen, cmd)
 	}
-	if cmd == nil {
-		t.Fatal("selecting a session produced no send command")
+	if !strings.Contains(m.pending.sessionID, "claude-1") {
+		t.Errorf("pending session = %q, want claude-1", m.pending.sessionID)
+	}
+	next, cmd = m.Update(tea.KeyPressMsg{Code: 'y', Text: "y"})
+	m = next.(*model)
+	if m.screen != screenSending || cmd == nil {
+		t.Fatalf("screen = %v, cmd = %v, want sending after confirmation", m.screen, cmd)
 	}
 	if m.result.harness != "claude" || !strings.Contains(m.result.session, "claude-1") {
 		t.Errorf("sent to %q / %q, want claude / claude-1", m.result.harness, m.result.session)
@@ -113,11 +118,19 @@ func TestManualSessionIDUsesHighlightedAgent(t *testing.T) {
 	}
 	next, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter, Text: "\r"})
 	m = next.(*model)
+	if m.screen != screenConfirmSend || cmd != nil {
+		t.Fatalf("screen = %v, status = %q, cmd = %v, want confirm screen", m.screen, m.status, cmd)
+	}
+	if m.pending.sessionID != "manual-42" {
+		t.Errorf("pending session = %q, want manual-42", m.pending.sessionID)
+	}
+	next, cmd = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter, Text: "\r"})
+	m = next.(*model)
 	if m.screen != screenSending {
 		t.Fatalf("screen = %v, status = %q", m.screen, m.status)
 	}
 	if cmd == nil {
-		t.Fatal("no send command returned")
+		t.Fatal("no send command returned after confirmation")
 	}
 	if m.result.harness != "codex" || !strings.Contains(m.result.session, "manual-42") {
 		t.Errorf("sent to %q / %q, want codex / manual-42", m.result.harness, m.result.session)
