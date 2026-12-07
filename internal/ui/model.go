@@ -28,6 +28,7 @@ const (
 	screenSession
 	screenSessionID
 	screenSending
+	screenResolve
 	screenDone
 	screenWorktree
 	screenFileAction
@@ -150,6 +151,12 @@ type model struct {
 
 	stream       *agent.Stream
 	streamOutput string
+
+	// sendThreads is the unresolved thread order used by the delivered prompt,
+	// so [N] in agent output maps back to a comment ID. pendingResolve holds
+	// the threads the agent marked done until the reviewer confirms.
+	sendThreads    []review.Comment
+	pendingResolve []review.Comment
 }
 
 // New builds the root model. A pre-set source skips the startup picker.

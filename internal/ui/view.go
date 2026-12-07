@@ -71,6 +71,8 @@ func (m *model) render() string {
 			body = m.sessionIDView()
 		case screenSending:
 			body = m.sendingView()
+		case screenResolve:
+			body = m.resolveView()
 		case screenDone:
 			body = m.doneView()
 		}
@@ -160,6 +162,8 @@ func (m model) footerHints() string {
 		hints = "type a session ID · enter review prompt · esc back"
 	case screenSending:
 		hints = "please wait…"
+	case screenResolve:
+		hints = "y/enter resolve these threads · n/esc keep them unresolved · q quit"
 	case screenDone:
 		hints = "enter/esc back to review · q quit"
 	}
@@ -190,6 +194,21 @@ func (m model) confirmDiscardView() string {
 		dimStyle.Render("This cannot be undone."),
 		"",
 		dimStyle.Render("y confirm · enter/esc/n cancel")))
+	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
+}
+
+func (m model) resolveView() string {
+	rows := []string{
+		accentStyle.Render(fmt.Sprintf("Agent marked %d thread(s) done", len(m.pendingResolve))),
+		"",
+	}
+	width := max(20, m.width-12)
+	for _, c := range m.pendingResolve {
+		body := ansi.Truncate(strings.ReplaceAll(strings.TrimSpace(c.Body), "\n", " "), width, "…")
+		rows = append(rows, commentStyle.Render(fmt.Sprintf("%s:%d", c.File, c.Line))+" "+dimStyle.Render(body))
+	}
+	rows = append(rows, "", dimStyle.Render("Resolve these threads? y/enter yes · n/esc no"))
+	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left, rows...))
 	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
 }
 
