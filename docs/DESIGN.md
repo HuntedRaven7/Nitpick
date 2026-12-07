@@ -65,7 +65,8 @@ agents, icons) -> `session` (that harness's sessions for this repo) -> `sending`
 ## Delivery
 
 Headless continue: `opencode run --session ID`, `claude -p --resume ID`,
-`codex exec resume ID`, `pi --session ID --print`. All with `cmd.Dir = repoRoot`.
+`codex exec resume ID`, `pi --session ID --print`, `copilot -p PROMPT --resume=ID`.
+All with `cmd.Dir = repoRoot`.
 `--dry-run` prints the prompt instead of sending (used for safe local verification).
 
 ## Full-file view
