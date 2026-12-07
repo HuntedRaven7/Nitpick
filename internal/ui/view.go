@@ -107,6 +107,9 @@ func (m model) headerView() string {
 			line += "  " + accentStyle.Render("FILE: "+f.Path)
 		}
 	}
+	if m.wordDiff && !m.fileView {
+		line += "  " + accentStyle.Render("WORD DIFF")
+	}
 	if agents != "" {
 		line += "  " + dimStyle.Render(strings.TrimSpace(agents))
 	}
@@ -137,7 +140,7 @@ func (m model) footerHints() string {
 		if m.fileView {
 			hints = "j/k file lines · J/K or wheel scroll comments · enter open file · esc back to diff · n/p files · N next unresolved · c comment · r reply · v resolve · e edit · d delete · a actions · D drafts · s send · q quit"
 		} else {
-			hints = "j/k diff lines · J/K or wheel scroll comments · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · N next unresolved · c comment · r reply · v resolve · e edit · d delete · a actions · D drafts · s send · q quit"
+			hints = "j/k diff lines · w word diff · J/K or wheel scroll comments · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · N next unresolved · c comment · r reply · v resolve · e edit · d delete · a actions · D drafts · s send · q quit"
 		}
 	case screenFileAction:
 		hints = "j/k move · enter run action · esc back · q quit"
@@ -484,9 +487,17 @@ func (m *model) setDiffContent() {
 		return
 	}
 	rendered := make([]string, 0, len(lines))
+	var highlights [][]bool
+	if m.wordDiff {
+		highlights = wordHighlights(lines)
+	}
 	for i, l := range lines {
 		marker := threadMarker(m.review.At(f.Path, l.NewNo))
-		rendered = append(rendered, renderDiffLine(l, i == m.lineIdx, marker, m.width/3))
+		if m.wordDiff {
+			rendered = append(rendered, renderDiffLine(l, i == m.lineIdx, marker, m.width/3, highlights[i]))
+		} else {
+			rendered = append(rendered, renderDiffLine(l, i == m.lineIdx, marker, m.width/3))
+		}
 	}
 	m.vp.SetContent(strings.Join(rendered, "\n"))
 	m.ensureVisible()
@@ -527,7 +538,7 @@ func (m *model) setFileContent() {
 	m.ensureVisible()
 }
 
-func renderDiffLine(l diffx.DiffLine, selected bool, marker string, width int) string {
+func diffLineParts(l diffx.DiffLine) (string, string, lipgloss.Style) {
 	diffMarker := " "
 	num := fmt.Sprintf("%4d/%d", l.OldNo, l.NewNo)
 	style := dimStyle
@@ -539,15 +550,31 @@ func renderDiffLine(l diffx.DiffLine, selected bool, marker string, width int) s
 	case diffx.Context:
 		num = fmt.Sprintf("%4d/%d", l.OldNo, l.NewNo)
 	}
-	body := fmt.Sprintf("%s %s │ %s", diffMarker, num, truncate(l.Content, max(12, width)))
-	if selected {
-		return selectedStyle.Render(body)
+	return diffMarker, num, style
+}
+
+// renderDiffLine renders one diff line. A word-level highlight slice, when
+// passed, styles the changed words in place without changing the line count.
+func renderDiffLine(l diffx.DiffLine, selected bool, marker string, width int, changed ...[]bool) string {
+	diffMarker, num, style := diffLineParts(l)
+	content := truncate(l.Content, max(12, width))
+	if len(changed) == 0 || changed[0] == nil {
+		body := fmt.Sprintf("%s %s │ %s", diffMarker, num, content)
+		if selected {
+			return selectedStyle.Render(body)
+		}
+		out := style.Render(body)
+		if marker != "" {
+			out += " " + marker
+		}
+		return out
 	}
-	out := style.Render(body)
-	if marker != "" {
-		out += " " + marker
+	prefix := fmt.Sprintf("%s %s │ ", diffMarker, num)
+	body := styleSegment(prefix, style, selected) + wordSegments(content, changed[0], style, selected)
+	if marker != "" && !selected {
+		body += " " + marker
 	}
-	return out
+	return body
 }
 
 // threadMarker marks unresolved threads with a count and resolved ones with a

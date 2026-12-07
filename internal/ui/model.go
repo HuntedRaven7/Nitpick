@@ -116,6 +116,7 @@ type model struct {
 	// list is taller than the pane.
 	commentOffset int
 	vp            viewport.Model
+	wordDiff      bool
 
 	fileView    bool
 	fileLines   []string
