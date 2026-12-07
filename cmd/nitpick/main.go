@@ -108,7 +108,6 @@ func main() {
 		fail(err)
 	}
 	m.SetDefaultAgent(cfg.Defaults.Agent)
-	m.SetDefaultAgent(cfg.Defaults.Agent)
 	m.SetRememberLastUsed(cfg.RememberLastUsed)
 	m.SetFavorites(cfg.Favorites)
 	var templates []review.Template
