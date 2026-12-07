@@ -11,6 +11,7 @@ import (
 	"github.com/HuntedRaven7/nitpick/internal/agent"
 	"github.com/HuntedRaven7/nitpick/internal/diffx"
 	"github.com/HuntedRaven7/nitpick/internal/gitx"
+	"github.com/HuntedRaven7/nitpick/internal/review"
 )
 
 var (
@@ -37,7 +38,6 @@ func (m *model) render() string {
 	}
 	header := m.headerView()
 	footer := m.footerView()
-	bodyH := max(4, m.height-4)
 
 	var body string
 	if m.loading {
@@ -53,15 +53,16 @@ func (m *model) render() string {
 			body = m.refView()
 		case screenReview:
 			body = m.reviewView()
-		case screenHarness:
-			body = m.pickerView(m.harnessList.View())
 		case screenSession:
 			body = m.pickerView(m.sessionList.View())
+		case screenFileAction:
+			body = m.pickerView(m.actionList.View())
+		case screenConfirmDiscard:
+			body = m.confirmDiscardView()
 		case screenSessionID:
 			body = m.sessionIDView()
 		case screenSending:
-			body = lipgloss.Place(m.width, bodyH, lipgloss.Center, lipgloss.Center,
-				accentStyle.Render("Sending comments to "+m.chosen.Name()+"…"))
+			body = m.sendingView()
 		case screenDone:
 			body = m.doneView()
 		}
@@ -98,6 +99,8 @@ func (m model) sourceLabel() string {
 		return "staged vs HEAD"
 	case gitx.Ref:
 		return m.refBuf + " vs HEAD"
+	case gitx.PR:
+		return "PR " + m.refBuf
 	default:
 		return "choose a source"
 	}
@@ -110,16 +113,23 @@ func (m model) footerView() string {
 		hints = "j/k worktrees · enter review selected · q quit"
 	case screenReview:
 		if m.fileView {
-			hints = "j/k file lines · enter open file · esc back to diff · n/p files · c comment · e edit · d delete · s send · q quit"
+			hints = "j/k file lines · enter open file · esc back to diff · n/p files · c comment · r reply · v resolve · e edit · d delete · a actions · s send · q quit"
 		} else {
-			hints = "j/k diff lines · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · c comment · e edit · d delete · s send · q quit"
+			hints = "j/k diff lines · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · c comment · r reply · v resolve · e edit · d delete · a actions · s send · q quit"
 		}
+	case screenFileAction:
+		hints = "j/k move · enter run action · esc back · q quit"
+	case screenConfirmDiscard:
+		hints = "y confirm discard · enter/esc/n cancel"
 	case screenRef:
-		hints = "type a ref · enter confirm · esc back"
-	case screenHarness:
-		hints = "j/k move · enter select · esc back · q quit"
+		if m.source == gitx.PR {
+			hints = "PR number or URL · enter confirm · esc back"
+		} else {
+			hints = "type a ref · enter confirm · esc back"
+		}
 	case screenSession:
-		hints = "j/k move · enter send · i enter session ID · esc back · q quit"
+		hints = "type to filter by title/ID · ↑/↓ move · enter send · esc clear/back · i manual ID when empty · q quit"
+		hints = "j/k move · enter send · i enter session ID for highlighted agent · esc back · q quit"
 	case screenSessionID:
 		hints = "type a session ID · enter send · esc back"
 	case screenSending:
@@ -143,18 +153,31 @@ func (m model) pickerView(content string) string {
 	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
 }
 
+func (m model) confirmDiscardView() string {
+	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left,
+		errorStyle.Render(fmt.Sprintf("Discard changes to %s?", m.pendingPath)),
+		"",
+		dimStyle.Render("This cannot be undone."),
+		"",
+		dimStyle.Render("y confirm · enter/esc/n cancel")))
+	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
+}
+
 func (m model) refView() string {
 	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left,
-		titleStyle.Render("Ref to compare against HEAD"),
+		titleStyle.Render(map[bool]string{true: "Pull request to review", false: "Ref to compare against HEAD"}[m.source == gitx.PR]),
 		"",
 		accentStyle.Render(m.refBuf)+dimStyle.Render("▍"),
 		"",
-		dimStyle.Render("Usually main or develop.")))
+		dimStyle.Render(map[bool]string{true: "Blank reviews the current branch PR.", false: "Usually main or develop."}[m.source == gitx.PR])))
 	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
 }
 
 func (m model) sessionIDView() string {
-	label := "Session ID for " + m.chosen.Name()
+	label := "Session ID"
+	if m.chosen != nil {
+		label += " for " + m.chosen.Name()
+	}
 	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left,
 		titleStyle.Render(label),
 		"",
@@ -240,7 +263,7 @@ func (m model) filesView() string {
 		}
 		marker := "  "
 		if count > 0 {
-			marker = commentStyle.Render(fmt.Sprintf("●%d ", count))
+			marker = threadMarker(m.threadsAt(f.Path)) + " "
 		}
 		fmt.Fprintf(&b, "%s%s\n", marker, name)
 	}
@@ -264,7 +287,19 @@ func (m model) commentsView() string {
 			continue
 		}
 		count++
-		fmt.Fprintf(&b, "%s %s\n%s\n\n", commentStyle.Render(fmt.Sprintf("L%d", c.Line)), accentStyle.Render(c.File), truncate(c.Body, 30))
+		bodyStyle := commentStyle
+		if c.Resolved {
+			bodyStyle = dimStyle
+		}
+		state := ""
+		if c.Resolved {
+			state = " ✓ resolved"
+		}
+		fmt.Fprintf(&b, "%s %s%s\n%s%s\n", commentStyle.Render(fmt.Sprintf("L%d", c.Line)), accentStyle.Render(c.File), state, bodyStyle.Render(truncate(c.Body, 30)), threadMarker([]review.Comment{c}))
+		for _, reply := range c.Replies {
+			fmt.Fprintf(&b, "   %s\n", dimStyle.Render("↳ "+truncate(reply.Body, 26)))
+		}
+		b.WriteString("\n")
 	}
 	if count == 0 {
 		b.WriteString(dimStyle.Render("None on this file. Press c on a line to add one."))
@@ -277,6 +312,26 @@ func (m model) editorOverlay() string {
 		titleStyle.Render(fmt.Sprintf("Comment on %s:%d", m.editFile, m.editLine)),
 		m.editor.View(),
 		dimStyle.Render("enter submit · esc cancel")))
+	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
+}
+
+// sendingView shows the agent's output as it arrives, keeping the tail in view.
+func (m model) sendingView() string {
+	lines := strings.Split(strings.TrimSuffix(m.streamOutput, "\n"), "\n")
+	if m.streamOutput == "" {
+		lines = []string{"Waiting for output…"}
+	}
+	if len(lines) > 12 {
+		lines = lines[len(lines)-12:]
+	}
+	width := max(12, m.width-6)
+	for i, line := range lines {
+		lines[i] = truncate(line, width)
+	}
+	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left,
+		titleStyle.Render(m.result.harness+" is working…"),
+		"",
+		strings.Join(lines, "\n")))
 	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
 }
 
@@ -294,7 +349,18 @@ func (m model) doneView() string {
 		lines = append(lines[:18], dimStyle.Render("… (truncated)"))
 	}
 	preview := paneStyle.Render(strings.Join(lines, "\n"))
-	return lipgloss.JoinVertical(lipgloss.Left, headline, "", meta, "", preview)
+	parts := []string{headline, "", meta, ""}
+	if strings.TrimSpace(m.streamOutput) != "" {
+		out := strings.Split(strings.TrimSuffix(m.streamOutput, "\n"), "\n")
+		if len(out) > 8 {
+			out = out[len(out)-8:]
+		}
+		for i, line := range out {
+			out[i] = truncate(line, max(12, m.width-6))
+		}
+		parts = append(parts, dimStyle.Render("agent output"), paneStyle.Render(strings.Join(out, "\n")), "")
+	}
+	return lipgloss.JoinVertical(lipgloss.Left, append(parts, preview)...)
 }
 
 func (m *model) setDiffContent() {
@@ -307,11 +373,18 @@ func (m *model) setDiffContent() {
 	}
 	rendered := make([]string, 0, len(lines))
 	for i, l := range lines {
-		count := len(m.review.At(f.Path, l.NewNo))
-		rendered = append(rendered, renderDiffLine(l, i == m.lineIdx, count, m.width/3))
+		marker := threadMarker(m.review.At(f.Path, l.NewNo))
+		rendered = append(rendered, renderDiffLine(l, i == m.lineIdx, marker, m.width/3))
 	}
 	m.vp.SetContent(strings.Join(rendered, "\n"))
 	m.ensureVisible()
+}
+
+func styleText(s string, selected bool) string {
+	if selected {
+		return selectedStyle.Render(s)
+	}
+	return dimStyle.Render(s)
 }
 
 func (m *model) setFileContent() {
@@ -319,16 +392,21 @@ func (m *model) setFileContent() {
 	rendered := []string{dimStyle.Render("File could not be opened.")}
 	if ok && len(m.fileLines) > 0 {
 		rendered = make([]string, 0, len(m.fileLines))
+		lexer := fileLexer(f.Path)
+		tokens := tokenizeFile(lexer, m.fileLines)
 		for i, content := range m.fileLines {
 			no := i + 1
-			body := fmt.Sprintf("    %4d │ %s", no, truncate(content, max(12, m.width/3)))
-			if i == m.fileLineIdx {
-				body = selectedStyle.Render(body)
+			selected := i == m.fileLineIdx
+			gutter := styleText(fmt.Sprintf("    %4d │ ", no), selected)
+			body := content
+			if tokens == nil {
+				body = styleText(content, selected)
 			} else {
-				body = dimStyle.Render(body)
+				body = highlightContent(tokens[i], selected)
 			}
-			if count := len(m.review.At(f.Path, no)); count > 0 {
-				body += " " + commentStyle.Render(fmt.Sprintf("●%d", count))
+			body = gutter + ansi.Truncate(body, max(12, m.width/3), "…")
+			if marker := threadMarker(m.review.At(f.Path, no)); marker != "" {
+				body += " " + marker
 			}
 			rendered = append(rendered, body)
 		}
@@ -337,25 +415,54 @@ func (m *model) setFileContent() {
 	m.ensureVisible()
 }
 
-func renderDiffLine(l diffx.DiffLine, selected bool, comments int, width int) string {
-	marker := " "
+func renderDiffLine(l diffx.DiffLine, selected bool, marker string, width int) string {
+	diffMarker := " "
 	num := fmt.Sprintf("%4d/%d", l.OldNo, l.NewNo)
 	style := dimStyle
 	switch l.Kind {
 	case diffx.Added:
-		marker, num, style = "+", fmt.Sprintf("    %4d", l.NewNo), addedStyle
+		diffMarker, num, style = "+", fmt.Sprintf("    %4d", l.NewNo), addedStyle
 	case diffx.Deleted:
-		marker, num, style = "-", fmt.Sprintf("%4d    ", l.OldNo), deletedStyle
+		diffMarker, num, style = "-", fmt.Sprintf("%4d    ", l.OldNo), deletedStyle
 	case diffx.Context:
 		num = fmt.Sprintf("%4d/%d", l.OldNo, l.NewNo)
 	}
-	body := fmt.Sprintf("%s %s │ %s", marker, num, truncate(l.Content, max(12, width)))
+	body := fmt.Sprintf("%s %s │ %s", diffMarker, num, truncate(l.Content, max(12, width)))
 	if selected {
 		return selectedStyle.Render(body)
 	}
 	out := style.Render(body)
-	if comments > 0 {
-		out += " " + commentStyle.Render(fmt.Sprintf("●%d", comments))
+	if marker != "" {
+		out += " " + marker
+	}
+	return out
+}
+
+// threadMarker marks unresolved threads with a count and resolved ones with a
+// check, so handled feedback stays visible but reads as already addressed.
+func threadMarker(comments []review.Comment) string {
+	threads := len(comments)
+	unresolved := 0
+	for _, c := range comments {
+		if !c.Resolved {
+			unresolved++
+		}
+	}
+	if threads > 0 && unresolved == 0 {
+		return dimStyle.Render("✓")
+	}
+	if unresolved > 0 {
+		return commentStyle.Render(fmt.Sprintf("●%d", unresolved))
+	}
+	return ""
+}
+
+func (m model) threadsAt(path string) []review.Comment {
+	var out []review.Comment
+	for _, c := range m.review.Comments {
+		if c.File == path {
+			out = append(out, c)
+		}
 	}
 	return out
 }

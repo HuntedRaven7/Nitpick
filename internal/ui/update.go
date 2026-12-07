@@ -42,10 +42,21 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.status = fmt.Sprintf("reviewing %d changed file(s)", len(m.diff.Files))
 		return m, nil
 
+	case fileActionDoneMsg:
+		m.loading = false
+		m.screen = screenReview
+		if msg.err != nil {
+			m.status = fmt.Sprintf("%s failed: %v", msg.action.Label(), msg.err)
+			return m, nil
+		}
+		m.status = fmt.Sprintf("%s %s", msg.action.Verb(), msg.path)
+		m.loading = true
+		return m, loadDiffCmd(m.repoRoot, m.source, m.refBuf)
+
 	case sessionsLoadedMsg:
 		if msg.err != nil {
 			m.status = msg.err.Error()
-			m.screen = screenHarness
+			m.screen = screenReview
 			return m, nil
 		}
 		m.sessions = msg.sessions
@@ -57,8 +68,24 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
-	case sendResultMsg:
-		m.result = msg
+	case sendStartedMsg:
+		if msg.err != nil {
+			m.result.err = msg.err
+			m.screen = screenDone
+			m.status = "delivery failed"
+			return m, nil
+		}
+		m.stream = msg.stream
+		return m, readLineCmd(m.stream)
+
+	case streamLineMsg:
+		m.streamOutput += msg.line
+		m.status = "streaming from " + m.result.harness + "…"
+		return m, readLineCmd(m.stream)
+
+	case streamDoneMsg:
+		m.stream = nil
+		m.result.err = msg.err
 		m.screen = screenDone
 		if msg.err != nil {
 			m.status = "delivery failed"
@@ -101,7 +128,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if key == "ctrl+c" {
 			return m, tea.Quit
 		}
-		if key == "q" && m.screen != screenSending && m.screen != screenRef && m.screen != screenSessionID {
+		if key == "q" && m.screen != screenSending && m.screen != screenRef && m.screen != screenSessionID &&
+			!(m.screen == screenSession && m.sessionFilter != "") {
 			return m, tea.Quit
 		}
 
@@ -114,10 +142,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateRef(key)
 		case screenReview:
 			return m.updateReview(msg, key)
-		case screenHarness:
-			return m.updateHarness(msg, key)
 		case screenSession:
 			return m.updateSession(msg, key)
+		case screenFileAction:
+			return m.updateFileAction(msg, key)
+		case screenConfirmDiscard:
+			return m.updateConfirmDiscard(key)
 		case screenSessionID:
 			return m.updateSessionID(key)
 		case screenDone:
@@ -172,7 +202,7 @@ func (m *model) updateSource(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 			return m, cmd
 		}
 		m.source = gitx.Source(item.id)
-		if m.source == gitx.Ref {
+		if m.source == gitx.Ref || m.source == gitx.PR {
 			m.screen = screenRef
 			m.status = "Type a ref, then Enter. Blank means main."
 			return m, nil
@@ -192,7 +222,7 @@ func (m *model) updateRef(key string) (tea.Model, tea.Cmd) {
 		}
 		m.status = "loading diff…"
 		m.loading = true
-		return m, loadDiffCmd(m.repoRoot, gitx.Ref, m.refBuf)
+		return m, loadDiffCmd(m.repoRoot, m.source, m.refBuf)
 	case "esc":
 		m.screen = screenSource
 		return m, nil
@@ -284,61 +314,132 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 	case "e":
 		cmd := m.openEditor(false)
 		return m, cmd
+	case "r":
+		cmd := m.openReplyEditor()
+		return m, cmd
+	case "v":
+		m.toggleResolveAtCursor()
+		return m, nil
 	case "d":
 		m.deleteAtCursor()
 		return m, nil
+	case "a":
+		return m.openActionMenu()
 	case "s":
-		m.beginSend()
-		return m, nil
+		return m, m.beginSend()
 	}
 	var cmd tea.Cmd
 	m.vp, cmd = m.vp.Update(msg)
 	return m, cmd
 }
 
-func (m *model) updateHarness(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cmd) {
+// sessionHarness reports the harness of the highlighted row. Manual session
+// IDs keep the previously chosen harness when no row carries an agent.
+func (m *model) sessionHarness() agent.Harness {
+	item, ok := m.sessionList.SelectedItem().(choice)
+	if ok && item.agentID != "" {
+		if h, found := agent.ByID(item.agentID); found {
+			return h
+		}
+	}
+	return m.chosen
+}
+
+func (m *model) openActionMenu() (tea.Model, tea.Cmd) {
+	f, ok := m.currentFile()
+	if !ok {
+		m.status = "no file selected"
+		return m, nil
+	}
+	m.pendingPath = f.Path
+	m.actionList.Title = "Action for " + f.Path
+	m.actionList.Select(0)
+	m.screen = screenFileAction
+	m.status = "choose an action for " + f.Path
+	return m, nil
+}
+
+func (m *model) updateFileAction(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cmd) {
 	if key == "esc" {
 		m.screen = screenReview
 		return m, nil
 	}
 	var cmd tea.Cmd
-	m.harnessList, cmd = m.harnessList.Update(msg)
-	if key == "enter" {
-		item, ok := m.harnessList.SelectedItem().(choice)
-		if !ok || item.id == "" {
-			m.status = "no harness installed"
-			return m, cmd
-		}
-		h, found := agent.ByID(item.id)
-		if !found {
-			m.status = "unknown harness " + item.id
-			return m, cmd
-		}
-		m.chosen = h
-		m.status = "loading sessions…"
-		return m, loadSessionsCmd(h, m.repoRoot)
+	m.actionList, cmd = m.actionList.Update(msg)
+	if key != "enter" {
+		return m, cmd
 	}
-	return m, cmd
+	item, ok := m.actionList.SelectedItem().(choice)
+	if !ok {
+		return m, cmd
+	}
+	action := gitx.FileAction(item.id)
+	if action == gitx.DiscardFile {
+		m.screen = screenConfirmDiscard
+		m.status = fmt.Sprintf("discard %s? this cannot be undone", m.pendingPath)
+		return m, nil
+	}
+	m.loading = true
+	m.status = fmt.Sprintf("%s %s…", action.Verb(), m.pendingPath)
+	return m, fileActionCmd(m.repoRoot, action, m.pendingPath)
+}
+
+// updateConfirmDiscard requires an explicit y. Enter, esc and n all cancel.
+func (m *model) updateConfirmDiscard(key string) (tea.Model, tea.Cmd) {
+	if key == "y" {
+		m.loading = true
+		m.status = fmt.Sprintf("discarding %s…", m.pendingPath)
+		return m, fileActionCmd(m.repoRoot, gitx.DiscardFile, m.pendingPath)
+	}
+	if key == "esc" || key == "n" || key == "enter" {
+		m.screen = screenReview
+		m.status = "discard cancelled"
+	}
+	return m, nil
 }
 
 func (m *model) updateSession(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cmd) {
 	if key == "esc" {
-		m.screen = screenHarness
+		if m.sessionFilter != "" {
+			m.sessionFilter = ""
+			m.buildSessionItems()
+			return m, nil
+		}
+		m.screen = screenReview
+		return m, nil
+	}
+	if key == "backspace" && m.sessionFilter != "" {
+		runes := []rune(m.sessionFilter)
+		m.sessionFilter = string(runes[:len(runes)-1])
+		m.buildSessionItems()
 		return m, nil
 	}
 	if key == "i" {
+		if h := m.sessionHarness(); h != nil {
+			m.chosen = h
+		}
 		m.sessionIDBuf = ""
 		m.screen = screenSessionID
 		m.status = "type a session ID, then Enter"
 		return m, nil
 	}
+	if text := keyText(key); text != "" {
+		if m.sessionFilter != "" || (text != "j" && text != "k" && text != "q") {
+			m.sessionFilter += text
+			m.buildSessionItems()
+			return m, nil
+		}
+	}
 	var cmd tea.Cmd
 	m.sessionList, cmd = m.sessionList.Update(msg)
 	if key == "enter" {
 		item, ok := m.sessionList.SelectedItem().(choice)
-		if !ok || m.chosen == nil {
+		h := m.sessionHarness()
+		if !ok || h == nil {
+			m.status = "no agent available — install one or press i"
 			return m, cmd
 		}
+		m.chosen = h
 		prompt := review.Format(m.review, m.diff, m.repoName)
 		if m.dryRun {
 			m.result = sendResultMsg{harness: m.chosen.Name(), session: item.desc, prompt: prompt}
@@ -346,9 +447,7 @@ func (m *model) updateSession(msg tea.KeyPressMsg, key string) (tea.Model, tea.C
 			m.status = "dry run — nothing was sent"
 			return m, nil
 		}
-		m.screen = screenSending
-		m.status = "sending to " + m.chosen.Name() + "…"
-		return m, sendCmd(m.chosen, m.repoRoot, item.id, prompt)
+		return m, m.beginDelivery(item.id, item.desc, prompt)
 	}
 	return m, cmd
 }
@@ -356,6 +455,10 @@ func (m *model) updateSession(msg tea.KeyPressMsg, key string) (tea.Model, tea.C
 func (m *model) updateSessionID(key string) (tea.Model, tea.Cmd) {
 	switch key {
 	case "enter":
+		if m.chosen == nil {
+			m.status = "no agent available — install one or press esc"
+			return m, nil
+		}
 		id := strings.TrimSpace(m.sessionIDBuf)
 		if id == "" {
 			m.status = "no session ID entered"
@@ -368,9 +471,7 @@ func (m *model) updateSessionID(key string) (tea.Model, tea.Cmd) {
 			m.status = "dry run — nothing was sent"
 			return m, nil
 		}
-		m.screen = screenSending
-		m.status = "sending to " + m.chosen.Name() + "…"
-		return m, sendCmd(m.chosen, m.repoRoot, id, prompt)
+		return m, m.beginDelivery(id, sessionTitle(id), prompt)
 	case "esc":
 		m.screen = screenSession
 		return m, nil
@@ -577,12 +678,36 @@ func (m *model) openEditor(newComment bool) tea.Cmd {
 	return nil
 }
 
+// openReplyEditor reuses the editor overlay to append to a thread.
+func (m *model) openReplyEditor() tea.Cmd {
+	cmd := m.openEditor(false)
+	if m.editID == "" {
+		return cmd
+	}
+	m.replyID, m.editID = m.editID, ""
+	m.editor.SetValue("")
+	m.status = fmt.Sprintf("reply to comment on line %d", m.editLine)
+	return cmd
+}
+
 func (m *model) submitEditor() {
+	replyID := m.replyID
+	m.replyID = ""
 	body := strings.TrimSpace(m.editor.Value())
 	m.editing = false
 	m.editor.Blur()
 	if body == "" {
 		m.status = "empty comment discarded"
+		return
+	}
+	if replyID != "" {
+		if !m.review.AddReply(replyID, body) {
+			m.status = "reply discarded — thread no longer exists"
+			return
+		}
+		m.saveDraft()
+		m.refreshView()
+		m.status = "reply saved"
 		return
 	}
 	if m.editID != "" {
@@ -591,12 +716,55 @@ func (m *model) submitEditor() {
 	c := review.NewComment(m.editFile, m.editLine, body)
 	c.LineContent = m.editContent
 	if m.editID != "" {
-		c.ID = m.editID
+		for _, existing := range m.review.Comments {
+			if existing.ID == m.editID {
+				c.ID, c.Replies, c.Resolved = existing.ID, existing.Replies, existing.Resolved
+				break
+			}
+		}
 	}
 	m.review.Add(c)
 	m.saveDraft()
 	m.refreshView()
 	m.status = fmt.Sprintf("comment saved (%d total)", len(m.review.Comments))
+}
+
+// commentAtCursor returns the first thread pinned to the line under the cursor.
+func (m *model) commentAtCursor() (review.Comment, bool) {
+	f, ok := m.currentFile()
+	if !ok {
+		return review.Comment{}, false
+	}
+	lineNo := 0
+	if m.fileView {
+		if m.fileLineIdx >= len(m.fileLines) {
+			return review.Comment{}, false
+		}
+		lineNo = m.fileLineIdx + 1
+	} else {
+		lines := m.currentLines()
+		if m.lineIdx >= len(lines) {
+			return review.Comment{}, false
+		}
+		lineNo = lines[m.lineIdx].NewNo
+	}
+	at := m.review.At(f.Path, lineNo)
+	if len(at) == 0 {
+		m.status = "no comment on this line"
+		return review.Comment{}, false
+	}
+	return at[0], true
+}
+
+func (m *model) toggleResolveAtCursor() {
+	c, ok := m.commentAtCursor()
+	if !ok {
+		return
+	}
+	m.review.SetResolved(c.ID, !c.Resolved)
+	m.saveDraft()
+	m.refreshView()
+	m.status = "thread resolved"
 }
 
 func (m *model) deleteAtCursor() {
@@ -628,32 +796,80 @@ func (m *model) deleteAtCursor() {
 	m.status = "comment deleted"
 }
 
-func (m *model) beginSend() {
-	if len(m.review.Comments) == 0 {
-		m.status = "add a comment first (c)"
-		return
+// beginDelivery records the summary before starting, so an early failure and
+// the streamed view both have the same metadata.
+func (m *model) beginDelivery(sessionID, sessionLabel, prompt string) tea.Cmd {
+	m.result = sendResultMsg{harness: m.chosen.Name(), session: sessionLabel, prompt: prompt}
+	m.streamOutput = ""
+	m.screen = screenSending
+	m.status = "streaming from " + m.chosen.Name() + "…"
+	return startSendCmd(m.chosen, m.repoRoot, sessionID, prompt)
+}
+
+func (m *model) beginSend() tea.Cmd {
+	if len(review.Unresolved(m.review)) == 0 {
+		m.status = "no unresolved comments to send (c to add, v to reopen)"
+		return nil
 	}
 	prompt := review.Format(m.review, m.diff, m.repoName)
 	if m.dryRun {
 		m.result = sendResultMsg{harness: "dry run", session: "not sent", prompt: prompt}
 		m.screen = screenDone
 		m.status = "dry run — nothing was sent"
-		return
+		return nil
 	}
-	m.screen = screenHarness
-	m.status = "choose an agent"
+	m.buildSessionItems()
+	m.screen = screenSession
+	m.status = "loading sessions…"
+	return loadAllSessionsCmd(m.repoRoot)
 }
 
 func (m *model) buildSessionItems() {
-	items := []list.Item{
-		choice{title: "＋ New session", desc: "start a fresh conversation with these comments", id: ""},
+	title := "Choose a session"
+	query := strings.ToLower(strings.TrimSpace(m.sessionFilter))
+	if query != "" {
+		title += "  /" + m.sessionFilter
+	}
+	m.sessionList.Title = title
+
+	var items []list.Item
+	if query == "" {
+		for _, h := range agent.Detected() {
+			items = append(items, choice{
+				title:   fmt.Sprintf("%s ＋ New session", h.Icon()),
+				desc:    h.Name() + " · start a fresh conversation with these comments",
+				agentID: h.ID(),
+			})
+		}
 	}
 	for _, s := range m.sessions {
+		if query != "" && !strings.Contains(strings.ToLower(s.Title), query) && !strings.Contains(strings.ToLower(s.ID), query) {
+			continue
+		}
+		if s.AgentID == "" {
+			if m.chosen != nil {
+				s.AgentID = m.chosen.ID()
+			} else {
+				s.AgentID = agent.All[0].ID()
+			}
+		}
+		h, found := agent.ByID(s.AgentID)
+		if !found {
+			continue
+		}
 		id := s.ID
 		if len(id) > 18 {
 			id = id[:18] + "…"
 		}
-		items = append(items, choice{title: s.Title, desc: id + " · " + s.UpdatedAt.Format("Jan 2 15:04"), id: s.ID})
+		items = append(items, choice{
+			title:   fmt.Sprintf("%s %s", h.Icon(), s.Title),
+			desc:    id + " · " + h.Name() + " · " + s.UpdatedAt.Format("Jan 2 15:04"),
+			id:      s.ID,
+			agentID: h.ID(),
+		})
 	}
 	m.sessionList.SetItems(items)
+	if query != "" {
+		m.sessionList.GoToStart()
+	}
 }

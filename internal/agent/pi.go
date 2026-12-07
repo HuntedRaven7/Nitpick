@@ -85,11 +85,19 @@ func piSessionsIn(base, repoRoot string) ([]Session, error) {
 	return sessions, nil
 }
 
-func (Pi) Send(ctx context.Context, repoRoot, sessionID, prompt string) error {
+func piArgs(sessionID, prompt string) []string {
 	args := []string{"pi", "--print"}
 	if sessionID != "" {
 		args = append(args, "--session", sessionID)
 	}
-	_, err := runHarness(ctx, repoRoot, append(args, prompt)...)
+	return append(args, prompt)
+}
+
+func (Pi) Send(ctx context.Context, repoRoot, sessionID, prompt string) error {
+	_, err := runHarness(ctx, repoRoot, piArgs(sessionID, prompt)...)
 	return err
+}
+
+func (Pi) SendStream(ctx context.Context, repoRoot, sessionID, prompt string) (*Stream, error) {
+	return runHarnessStream(ctx, repoRoot, piArgs(sessionID, prompt)...)
 }

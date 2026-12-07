@@ -9,6 +9,75 @@ import (
 	"github.com/HuntedRaven7/nitpick/internal/diffx"
 )
 
+func TestFormatUnresolvedThreadsOnly(t *testing.T) {
+	d := diffx.Parse(`diff --git a/main.go b/main.go
+--- a/main.go
++++ b/main.go
+@@ -1,2 +1,2 @@
+ package main
+-func old() {}
++func new() { return }
+`)
+	var r Review
+	resolved := NewComment("main.go", 2, "done issue")
+	r.Add(resolved)
+	open := NewComment("main.go", 2, "still open")
+	r.Add(open)
+	if !r.SetResolved(resolved.ID, true) {
+		t.Fatal("could not resolve thread")
+	}
+	if !r.AddReply(open.ID, "following up") {
+		t.Fatal("could not add reply")
+	}
+	got := Format(r, d, "repo")
+	for _, want := range []string{"1 comment(s)", "still open", "Reply: following up"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("prompt missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "done issue") {
+		t.Errorf("resolved thread leaked into prompt:\n%s", got)
+	}
+	if !r.AddReply(resolved.ID, "actually still broken") {
+		t.Fatal("could not reply to resolved thread")
+	}
+	got = Format(r, d, "repo")
+	if !strings.Contains(got, "2 comment(s)") || !strings.Contains(got, "actually still broken") {
+		t.Errorf("reply did not reopen the resolved thread:\n%s", got)
+	}
+}
+
+func TestLoadLegacyDraftAndRoundTripThreads(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "review.json")
+	legacy := `{"comments":[{"id":"old","file":"a.go","line":1,"body":"old feedback","created":"2026-01-01T00:00:00Z"}]}`
+	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Comments) != 1 || r.Comments[0].Resolved || len(r.Comments[0].Replies) != 0 {
+		t.Fatalf("legacy draft changed: %+v", r.Comments)
+	}
+	if !r.AddReply("old", "reply") || !r.SetResolved("old", true) {
+		t.Fatal("could not update thread")
+	}
+	if err := Save(path, r); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(again.Comments) != 1 || !again.Comments[0].Resolved {
+		t.Fatalf("resolved state lost: %+v", again.Comments)
+	}
+	if len(again.Comments[0].Replies) != 1 || again.Comments[0].Replies[0].Body != "reply" {
+		t.Fatalf("reply lost: %+v", again.Comments[0].Replies)
+	}
+}
+
 func TestAddRemoveAt(t *testing.T) {
 	var r Review
 	r.Add(NewComment("a.go", 3, "why?"))

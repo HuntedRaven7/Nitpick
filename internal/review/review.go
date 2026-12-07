@@ -15,6 +15,13 @@ import (
 	"github.com/HuntedRaven7/nitpick/internal/diffx"
 )
 
+// Reply is a follow-up on a comment thread.
+type Reply struct {
+	ID      string    `json:"id"`
+	Body    string    `json:"body"`
+	Created time.Time `json:"created"`
+}
+
 // Comment is feedback pinned to a line in the new version of a file.
 type Comment struct {
 	ID      string    `json:"id"`
@@ -26,6 +33,11 @@ type Comment struct {
 	// LineContent is the source line captured when the comment was written.
 	// It gives context to comments on lines outside the diff.
 	LineContent string `json:"line_content,omitempty"`
+
+	// Replies and Resolved describe the thread rooted at this comment. Drafts
+	// written before threads existed omit both, so old comments stay unresolved.
+	Replies  []Reply `json:"replies,omitempty"`
+	Resolved bool    `json:"resolved,omitempty"`
 }
 
 // Review is the set of comments for one diff.
@@ -73,6 +85,47 @@ func (r *Review) At(file string, line int) []Comment {
 	return out
 }
 
+// AddReply appends a non-empty reply to the thread with the given ID. A new
+// reply reopens a resolved thread so the agent sees the follow-up.
+func (r *Review) AddReply(id, body string) bool {
+	body = strings.TrimSpace(body)
+	if body == "" {
+		return false
+	}
+	for i := range r.Comments {
+		if r.Comments[i].ID == id {
+			r.Comments[i].Replies = append(r.Comments[i].Replies, Reply{
+				ID: newID(), Body: body, Created: time.Now(),
+			})
+			r.Comments[i].Resolved = false
+			return true
+		}
+	}
+	return false
+}
+
+// SetResolved marks the thread with the given ID resolved or unresolved.
+func (r *Review) SetResolved(id string, resolved bool) bool {
+	for i := range r.Comments {
+		if r.Comments[i].ID == id {
+			r.Comments[i].Resolved = resolved
+			return true
+		}
+	}
+	return false
+}
+
+// Unresolved returns the threads the agent still needs to address.
+func Unresolved(r Review) []Comment {
+	var out []Comment
+	for _, c := range r.Comments {
+		if !c.Resolved {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // Save writes the review as JSON, creating parent directories. The write is
 // atomic so an interrupted save cannot leave a truncated draft.
 func Save(path string, r Review) error {
@@ -110,10 +163,11 @@ func Load(path string) (Review, error) {
 // Format renders the review as a prompt for an agent to act on. Snippets keep
 // each comment anchored to the actual changed line.
 func Format(r Review, d diffx.Diff, repoName string) string {
+	threads := Unresolved(r)
 	var b strings.Builder
-	fmt.Fprintf(&b, "Nitpick review: %d comment(s) on the current changes in %s.\n", len(r.Comments), repoName)
+	fmt.Fprintf(&b, "Nitpick review: %d comment(s) on the current changes in %s.\n", len(threads), repoName)
 	b.WriteString("Address every item below. Keep changes scoped to these comments, and say so if you decline one.\n")
-	for i, c := range r.Comments {
+	for i, c := range threads {
 		fmt.Fprintf(&b, "\n[%d] %s:%d\n", i+1, c.File, c.Line)
 		lines := d.Snippet(c.File, c.Line, 2)
 		if len(lines) > 0 {
@@ -135,6 +189,9 @@ func Format(r Review, d diffx.Diff, repoName string) string {
 			b.WriteString("````\n")
 		}
 		fmt.Fprintf(&b, "Reviewer: %s\n", strings.TrimSpace(c.Body))
+		for _, reply := range c.Replies {
+			fmt.Fprintf(&b, "  Reply: %s\n", strings.TrimSpace(reply.Body))
+		}
 	}
 	return b.String()
 }
