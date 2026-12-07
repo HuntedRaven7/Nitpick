@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/HuntedRaven7/nitpick/internal/agent"
+	"github.com/HuntedRaven7/nitpick/internal/config"
 	"github.com/HuntedRaven7/nitpick/internal/diffx"
 	"github.com/HuntedRaven7/nitpick/internal/gitx"
 	"github.com/HuntedRaven7/nitpick/internal/review"
@@ -186,7 +187,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		if m.loading {
-			if key == "q" || key == "ctrl+c" {
+			if m.keys.IsKey(config.ActionQuit, key) || key == "ctrl+c" {
 				return m, tea.Quit
 			}
 			return m, nil
@@ -195,30 +196,30 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.editing {
 			if m.templateOpen {
 				templates := m.templates
-				switch key {
-				case "j", "down":
+				switch {
+				case m.keys.IsKey(config.ActionMoveDown, key):
 					m.templateIdx = min(m.templateIdx+1, len(templates)-1)
-				case "k", "up":
+				case m.keys.IsKey(config.ActionMoveUp, key):
 					m.templateIdx = max(m.templateIdx-1, 0)
-				case "enter":
+				case key == "enter":
 					if m.templateIdx >= 0 && m.templateIdx < len(templates) {
 						m.editor.InsertString(templates[m.templateIdx].Body)
 					}
 					m.templateOpen = false
-				case "esc":
+				case key == "esc":
 					m.templateOpen = false
 				}
 				return m, nil
 			}
-			switch key {
-			case "ctrl+t":
+			switch {
+			case m.keys.IsKey(config.ActionTemplates, key):
 				m.templateOpen = true
 				m.templateIdx = 0
 				return m, nil
-			case "enter", "ctrl+s":
+			case key == "enter" || m.keys.IsKey(config.ActionSubmit, key):
 				m.submitEditor()
 				return m, nil
-			case "esc":
+			case key == "esc":
 				m.editing = false
 				m.templateOpen = false
 				m.editor.Blur()
@@ -234,7 +235,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.showHelp = false
 			return m, nil
 		}
-		if key == "?" || msg.Text == "?" {
+		if m.keys.IsKey(config.ActionHelp, key) || msg.Text == m.keys.Key(config.ActionHelp) {
 			m.showHelp = true
 			return m, nil
 		}
@@ -242,7 +243,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if key == "ctrl+c" {
 			return m, tea.Quit
 		}
-		if key == "q" && m.screen != screenSending && m.screen != screenRef && m.screen != screenSessionID &&
+		if m.keys.IsKey(config.ActionQuit, key) && m.screen != screenSending && m.screen != screenRef && m.screen != screenSessionID &&
 			!(m.screen == screenSession && m.sessionFilter != "") &&
 			!(m.screen == screenReview && m.fileFilter != "") {
 			return m, tea.Quit
@@ -380,14 +381,10 @@ func keyText(key string) string {
 	return ""
 }
 
-// reviewCommandKey lists the review shortcuts that keep their command meaning
-// until a file filter is active, the way j/k/q do in the session picker.
-func reviewCommandKey(text string) bool {
-	switch text {
-	case "j", "k", "J", "K", "g", "G", "n", "p", "c", "e", "r", "v", "V", "d", "a", "s", "t", "N", "D", "w", "P", "E", "X":
-		return true
-	}
-	return false
+// reviewCommandKey reports whether text is bound to a command. Bound keys
+// keep their command meaning until a file filter is active.
+func (m *model) reviewCommandKey(text string) bool {
+	return m.keys.Has(text)
 }
 
 func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cmd) {
@@ -403,26 +400,26 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 		m.setFileFilter(string(runes[:len(runes)-1]))
 		return m, nil
 	}
-	if text := keyText(key); text != "" && (m.fileFilter != "" || !reviewCommandKey(text)) {
+	if text := keyText(key); text != "" && (m.fileFilter != "" || !m.reviewCommandKey(text)) {
 		m.setFileFilter(m.fileFilter + text)
 		return m, nil
 	}
-	switch key {
-	case "j", "down":
+	switch {
+	case m.keys.IsKey(config.ActionMoveDown, key):
 		m.moveLine(1)
 		return m, nil
-	case "k", "up":
+	case m.keys.IsKey(config.ActionMoveUp, key):
 		m.moveLine(-1)
 		return m, nil
-	case "J", "shift+j":
+	case m.keys.IsKey(config.ActionCommentDown, key):
 		m.commentOffset++
 		m.clampCommentOffset()
 		return m, nil
-	case "K", "shift+k":
+	case m.keys.IsKey(config.ActionCommentUp, key):
 		m.commentOffset--
 		m.clampCommentOffset()
 		return m, nil
-	case "g":
+	case m.keys.IsKey(config.ActionGoTop, key):
 		if m.fileView {
 			m.fileLineIdx = 0
 		} else {
@@ -430,7 +427,7 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 		}
 		m.refreshView()
 		return m, nil
-	case "G", "shift+g":
+	case m.keys.IsKey(config.ActionGoBottom, key):
 		if m.fileView {
 			if len(m.fileLines) > 0 {
 				m.fileLineIdx = len(m.fileLines) - 1
@@ -440,24 +437,24 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 		}
 		m.refreshView()
 		return m, nil
-	case "enter":
+	case key == "enter":
 		if !m.fileView {
 			m.openFileView()
 		}
 		return m, nil
-	case "esc":
+	case key == "esc":
 		if m.fileView {
 			m.closeFileView()
 		}
 		return m, nil
-	case "w":
+	case m.keys.IsKey(config.ActionWordDiff, key):
 		if !m.fileView {
 			m.wordDiff = !m.wordDiff
 			m.status = map[bool]string{true: "word-level diff", false: "line-based diff"}[m.wordDiff]
 			m.refreshView()
 		}
 		return m, nil
-	case "t":
+	case m.keys.IsKey(config.ActionWatch, key):
 		m.watch = !m.watch
 		m.watchSeq++
 		if m.watch {
@@ -466,62 +463,56 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 		}
 		m.status = "watch off"
 		return m, nil
-	case "ctrl+d":
+	case m.keys.IsKey(config.ActionHalfPageDown, key):
 		m.moveLine(max(1, m.vp.VisibleLineCount()/2))
 		return m, nil
-	case "ctrl+u":
+	case m.keys.IsKey(config.ActionHalfPageUp, key):
 		m.moveLine(-max(1, m.vp.VisibleLineCount()/2))
 		return m, nil
-	case "ctrl+f":
+	case m.keys.IsKey(config.ActionPageDown, key):
 		m.moveLine(m.vp.VisibleLineCount())
 		return m, nil
-	case "ctrl+b":
+	case m.keys.IsKey(config.ActionPageUp, key):
 		m.moveLine(-m.vp.VisibleLineCount())
 		return m, nil
-	case "n", "right":
+	case m.keys.IsKey(config.ActionNextFile, key):
 		m.changeFile(1)
 		return m, nil
-	case "p", "left":
+	case m.keys.IsKey(config.ActionPrevFile, key):
 		m.changeFile(-1)
 		return m, nil
-	case "pgdown":
-		m.moveLine(m.vp.VisibleLineCount())
-		return m, nil
-	case "pgup":
-		m.moveLine(-m.vp.VisibleLineCount())
-		return m, nil
-	case "c":
+	case m.keys.IsKey(config.ActionAddComment, key):
 		cmd := m.openEditor(true)
 		return m, cmd
-	case "e":
+	case m.keys.IsKey(config.ActionEditComment, key):
 		cmd := m.openEditor(false)
 		return m, cmd
-	case "E", "shift+e":
+	case m.keys.IsKey(config.ActionEditor, key):
 		cmd := m.openExternalEditor()
 		return m, cmd
-	case "r":
+	case m.keys.IsKey(config.ActionReply, key):
 		cmd := m.openReplyEditor()
 		return m, cmd
-	case "v":
+	case m.keys.IsKey(config.ActionToggleResolve, key):
 		m.toggleResolveAtCursor()
 		return m, nil
-	case "V", "shift+v":
+	case m.keys.IsKey(config.ActionResolveAll, key):
 		return m.openResolveAllConfirmation()
-	case "N", "shift+n":
+	case m.keys.IsKey(config.ActionNextUnresolved, key):
 		m.jumpToNextUnresolved()
 		return m, nil
-	case "d":
+	case m.keys.IsKey(config.ActionDeleteComment, key):
 		m.deleteAtCursor()
 		return m, nil
-	case "D":
+	case m.keys.IsKey(config.ActionDrafts, key):
 		return m.openDrafts()
-	case "a":
+	case m.keys.IsKey(config.ActionFileActions, key):
 		return m.openActionMenu()
-	case "s":
+	case m.keys.IsKey(config.ActionSend, key):
 		return m, m.beginSend()
-	case "P", "shift+p":
+	case m.keys.IsKey(config.ActionPublish, key):
 		return m, m.beginPublish()
-	case "X", "shift+x":
+	case m.keys.IsKey(config.ActionExport, key):
 		return m, m.beginExport()
 	}
 	var cmd tea.Cmd
@@ -675,7 +666,7 @@ func (m *model) updateSession(msg tea.KeyPressMsg, key string) (tea.Model, tea.C
 		return m, nil
 	}
 	if text := keyText(key); text != "" {
-		if m.sessionFilter != "" || (text != "j" && text != "k" && text != "q") {
+		if m.sessionFilter != "" || (text != "j" && text != "k" && !m.keys.IsKey(config.ActionQuit, text)) {
 			m.sessionFilter += text
 			m.buildSessionItems()
 			return m, nil

@@ -100,6 +100,13 @@ func main() {
 	}
 
 	m := ui.New(root, draftPath, saved, *dryRun, source, selector)
+	keys, err := config.ResolveKeyMap(cfg.Keys)
+	if err != nil {
+		fail(err)
+	}
+	if err := m.SetKeys(keys); err != nil {
+		fail(err)
+	}
 	m.SetDefaultAgent(cfg.Defaults.Agent)
 	m.SetRememberLastUsed(cfg.RememberLastUsed)
 	m.SetFavorites(cfg.Favorites)
