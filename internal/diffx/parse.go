@@ -46,6 +46,33 @@ type Diff struct {
 	Files []FileDiff
 }
 
+// Stats summarizes the size of a parsed diff.
+type Stats struct {
+	Files     int
+	Additions int
+	Deletions int
+}
+
+// Stats counts changed files, added lines and deleted lines in the diff.
+// Binary files count toward Files but contribute no added or deleted lines.
+func (d Diff) Stats() Stats {
+	var s Stats
+	s.Files = len(d.Files)
+	for _, f := range d.Files {
+		for _, h := range f.Hunks {
+			for _, l := range h.Lines {
+				switch l.Kind {
+				case Added:
+					s.Additions++
+				case Deleted:
+					s.Deletions++
+				}
+			}
+		}
+	}
+	return s
+}
+
 // Parse reads a `git diff --no-color` stream. Malformed or unrelated lines
 // are ignored so a partial diff still yields usable files.
 func Parse(raw string) Diff {

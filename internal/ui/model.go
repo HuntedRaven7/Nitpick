@@ -32,6 +32,9 @@ const (
 	screenWorktree
 	screenFileAction
 	screenConfirmDiscard
+	screenConfirmSend
+	screenDraft
+	screenDraftName
 )
 
 type choice struct {
@@ -66,6 +69,14 @@ type sendResultMsg struct {
 	harness string
 	session string
 	prompt  string
+}
+
+// pendingSend holds the exact delivery the reviewer must confirm. Nothing is
+// dispatched until the confirm key is pressed.
+type pendingSend struct {
+	sessionID    string
+	sessionLabel string
+	prompt       string
 }
 
 type sendStartedMsg struct {
@@ -110,6 +121,7 @@ type model struct {
 
 	editor      textarea.Model
 	editing     bool
+	showHelp    bool
 	editFile    string
 	editLine    int
 	editContent string
@@ -122,12 +134,16 @@ type model struct {
 	sessionIDBuf  string
 	sessionFilter string
 
-	actionList  list.Model
-	pendingPath string
+	actionList   list.Model
+	draftList    list.Model
+	drafts       []review.Draft
+	draftNameBuf string
+	pendingPath  string
 
 	status  string
 	loading bool
 	result  sendResultMsg
+	pending pendingSend
 
 	stream       *agent.Stream
 	streamOutput string
@@ -188,6 +204,10 @@ func New(root, draftPath string, saved review.Review, dryRun bool, preset gitx.S
 	m.actionList = list.New(actionItems, list.NewDefaultDelegate(), 60, len(actionItems)+2)
 	m.actionList.Title = "File actions"
 	m.actionList.SetShowStatusBar(false)
+
+	m.draftList = list.New(nil, list.NewDefaultDelegate(), 60, 10)
+	m.draftList.Title = "Review drafts"
+	m.draftList.SetShowStatusBar(false)
 
 	m.vp = viewport.New(viewport.WithWidth(60), viewport.WithHeight(20))
 	m.vp.LeftGutterFunc = viewport.NoGutter
@@ -299,6 +319,8 @@ func (m *model) resize() {
 	m.worktreeList.SetHeight(listH)
 	m.sessionList.SetWidth(listW)
 	m.sessionList.SetHeight(listH)
+	m.draftList.SetWidth(listW)
+	m.draftList.SetHeight(listH)
 
 	sideW := min(28, max(16, m.width/5))
 	commentW := min(34, max(20, m.width/4))
@@ -320,7 +342,7 @@ func (m *model) innerHeight() int {
 
 // DefaultDraftPath is the draft location used when --review is not given.
 func DefaultDraftPath(root string) string {
-	return filepath.Join(root, ".nitpick", "review.json")
+	return review.DefaultDraftPath(root)
 }
 
 func (m *model) saveDraft() {
