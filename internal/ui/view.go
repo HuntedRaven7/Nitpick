@@ -55,6 +55,10 @@ func (m *model) render() string {
 			body = m.reviewView()
 		case screenSession:
 			body = m.pickerView(m.sessionList.View())
+		case screenDraft:
+			body = m.pickerView(m.draftList.View())
+		case screenDraftName:
+			body = m.draftNameView()
 		case screenFileAction:
 			body = m.pickerView(m.actionList.View())
 		case screenConfirmDiscard:
@@ -129,9 +133,9 @@ func (m model) footerHints() string {
 		hints = "j/k worktrees · enter review selected · q quit"
 	case screenReview:
 		if m.fileView {
-			hints = "j/k file lines · enter open file · esc back to diff · n/p files · N next unresolved · c comment · r reply · v resolve · e edit · d delete · a actions · s send · q quit"
+			hints = "j/k file lines · enter open file · esc back to diff · n/p files · N next unresolved · c comment · r reply · v resolve · e edit · d delete · a actions · D drafts · s send · q quit"
 		} else {
-			hints = "j/k diff lines · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · N next unresolved · c comment · r reply · v resolve · e edit · d delete · a actions · s send · q quit"
+			hints = "j/k diff lines · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · N next unresolved · c comment · r reply · v resolve · e edit · d delete · a actions · D drafts · s send · q quit"
 		}
 	case screenFileAction:
 		hints = "j/k move · enter run action · esc back · q quit"
@@ -146,8 +150,7 @@ func (m model) footerHints() string {
 			hints = "type a ref · enter confirm · esc back"
 		}
 	case screenSession:
-		hints = "type to filter by title/ID · ↑/↓ move · enter review prompt · esc clear/back · i manual ID when empty · q quit"
-		hints = "j/k move · enter review prompt · i enter session ID for highlighted agent · esc back · q quit"
+		hints = "type to filter by title/ID · ↑/↓ move · enter send · esc clear/back · i manual ID when empty · q quit"
 	case screenSessionID:
 		hints = "type a session ID · enter review prompt · esc back"
 	case screenSending:
@@ -200,6 +203,17 @@ func (m model) confirmSendView() string {
 		m.pending.prompt,
 		"",
 		dimStyle.Render("y/enter send · esc cancel")))
+	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
+}
+
+func (m model) draftNameView() string {
+	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left,
+		titleStyle.Render("New review draft"),
+		"",
+		accentStyle.Render(m.draftNameBuf)+dimStyle.Render("▍"),
+		"",
+		dimStyle.Render("Letters, digits, - and _ are kept; the rest become -."),
+		dimStyle.Render("An existing name reopens that draft.")))
 	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
 }
 
