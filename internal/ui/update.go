@@ -356,7 +356,7 @@ func keyText(key string) string {
 // until a file filter is active, the way j/k/q do in the session picker.
 func reviewCommandKey(text string) bool {
 	switch text {
-	case "j", "k", "J", "K", "g", "G", "n", "p", "c", "e", "r", "v", "V", "d", "a", "s", "N", "D", "w", "P":
+	case "j", "k", "J", "K", "g", "G", "n", "p", "c", "e", "r", "v", "V", "d", "a", "s", "N", "D", "w", "P", "E":
 		return true
 	}
 	return false
@@ -481,6 +481,8 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 		return m, m.beginSend()
 	case "P", "shift+p":
 		return m, m.beginPublish()
+	case "E", "shift+e":
+		return m, m.beginExport()
 	}
 	var cmd tea.Cmd
 	m.vp, cmd = m.vp.Update(msg)
@@ -1409,6 +1411,24 @@ func (m *model) beginPublish() tea.Cmd {
 	m.publishErr = nil
 	m.status = fmt.Sprintf("publishing %d comment(s) to PR %s…", len(comments), label)
 	return publishCmd(m.repoRoot, selector, comments)
+}
+
+// beginExport writes the unresolved threads to the deterministic export files.
+// The local draft is never written, so exporting is safe at any point in a
+// review.
+func (m *model) beginExport() tea.Cmd {
+	threads := review.Unresolved(m.review)
+	if len(threads) == 0 {
+		m.status = "no unresolved comments to export"
+		return nil
+	}
+	mdPath, patchPath, err := review.Export(m.repoRoot, m.review)
+	if err != nil {
+		m.status = fmt.Sprintf("could not export review: %v", err)
+		return nil
+	}
+	m.status = fmt.Sprintf("exported %d comment(s) to %s and %s", len(threads), filepath.Base(mdPath), filepath.Base(patchPath))
+	return nil
 }
 
 func (m *model) buildSessionItems() {
