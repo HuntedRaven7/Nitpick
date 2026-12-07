@@ -11,6 +11,7 @@ import (
 	"github.com/HuntedRaven7/nitpick/internal/agent"
 	"github.com/HuntedRaven7/nitpick/internal/diffx"
 	"github.com/HuntedRaven7/nitpick/internal/gitx"
+	"github.com/HuntedRaven7/nitpick/internal/review"
 )
 
 var (
@@ -106,9 +107,9 @@ func (m model) footerView() string {
 	switch m.screen {
 	case screenReview:
 		if m.fileView {
-			hints = "j/k file lines · enter open file · esc back to diff · n/p files · c comment · e edit · d delete · s send · q quit"
+			hints = "j/k file lines · enter open file · esc back to diff · n/p files · c comment · r reply · v resolve · e edit · d delete · s send · q quit"
 		} else {
-			hints = "j/k diff lines · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · c comment · e edit · d delete · s send · q quit"
+			hints = "j/k diff lines · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · c comment · r reply · v resolve · e edit · d delete · s send · q quit"
 		}
 	case screenRef:
 		hints = "type a ref · enter confirm · esc back"
@@ -207,6 +208,24 @@ func fitHeight(s string, height, width int) string {
 	return strings.Join(lines, "\n")
 }
 
+// threadMarker marks unresolved threads with a count and resolved ones with a
+// check, so handled feedback stays visible but reads as already addressed.
+func threadMarker(comments []review.Comment) string {
+	if len(comments) == 0 {
+		return ""
+	}
+	unresolved := 0
+	for _, c := range comments {
+		if !c.Resolved {
+			unresolved++
+		}
+	}
+	if unresolved == 0 {
+		return dimStyle.Render("✓")
+	}
+	return commentStyle.Render(fmt.Sprintf("●%d", unresolved))
+}
+
 func (m model) filesView() string {
 	var b strings.Builder
 	b.WriteString(titleStyle.Render("FILES") + "\n\n")
@@ -228,15 +247,15 @@ func (m model) filesView() string {
 		} else {
 			name = accentStyle.Render(name)
 		}
-		count := 0
+		var at []review.Comment
 		for _, c := range m.review.Comments {
 			if c.File == f.Path {
-				count++
+				at = append(at, c)
 			}
 		}
 		marker := "  "
-		if count > 0 {
-			marker = commentStyle.Render(fmt.Sprintf("●%d ", count))
+		if renderedMarker := threadMarker(at); renderedMarker != "" {
+			marker = renderedMarker + " "
 		}
 		fmt.Fprintf(&b, "%s%s\n", marker, name)
 	}
@@ -260,7 +279,17 @@ func (m model) commentsView() string {
 			continue
 		}
 		count++
-		fmt.Fprintf(&b, "%s %s\n%s\n\n", commentStyle.Render(fmt.Sprintf("L%d", c.Line)), accentStyle.Render(c.File), truncate(c.Body, 30))
+		label := fmt.Sprintf("L%d", c.Line)
+		bodyStyle := commentStyle
+		if c.Resolved {
+			label += " ✓ resolved"
+			bodyStyle = dimStyle
+		}
+		fmt.Fprintf(&b, "%s %s\n%s\n", bodyStyle.Render(label), accentStyle.Render(c.File), bodyStyle.Render(truncate(c.Body, 30)))
+		for _, reply := range c.Replies {
+			fmt.Fprintf(&b, "  ↳ %s\n", bodyStyle.Render(truncate(reply.Body, 30)))
+		}
+		b.WriteString("\n")
 	}
 	if count == 0 {
 		b.WriteString(dimStyle.Render("None on this file. Press c on a line to add one."))
@@ -269,8 +298,12 @@ func (m model) commentsView() string {
 }
 
 func (m model) editorOverlay() string {
+	title := fmt.Sprintf("Comment on %s:%d", m.editFile, m.editLine)
+	if m.replyID != "" {
+		title = fmt.Sprintf("Reply on %s:%d", m.editFile, m.editLine)
+	}
 	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left,
-		titleStyle.Render(fmt.Sprintf("Comment on %s:%d", m.editFile, m.editLine)),
+		titleStyle.Render(title),
 		m.editor.View(),
 		dimStyle.Render("enter submit · esc cancel")))
 	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
@@ -303,8 +336,8 @@ func (m *model) setDiffContent() {
 	}
 	rendered := make([]string, 0, len(lines))
 	for i, l := range lines {
-		count := len(m.review.At(f.Path, l.NewNo))
-		rendered = append(rendered, renderDiffLine(l, i == m.lineIdx, count, m.width/3))
+		marker := threadMarker(m.review.At(f.Path, l.NewNo))
+		rendered = append(rendered, renderDiffLine(l, i == m.lineIdx, marker, m.width/3))
 	}
 	m.vp.SetContent(strings.Join(rendered, "\n"))
 	m.ensureVisible()
@@ -323,8 +356,8 @@ func (m *model) setFileContent() {
 			} else {
 				body = dimStyle.Render(body)
 			}
-			if count := len(m.review.At(f.Path, no)); count > 0 {
-				body += " " + commentStyle.Render(fmt.Sprintf("●%d", count))
+			if marker := threadMarker(m.review.At(f.Path, no)); marker != "" {
+				body += " " + marker
 			}
 			rendered = append(rendered, body)
 		}
@@ -333,7 +366,7 @@ func (m *model) setFileContent() {
 	m.ensureVisible()
 }
 
-func renderDiffLine(l diffx.DiffLine, selected bool, comments int, width int) string {
+func renderDiffLine(l diffx.DiffLine, selected bool, commentMarker string, width int) string {
 	marker := " "
 	num := fmt.Sprintf("%4d/%d", l.OldNo, l.NewNo)
 	style := dimStyle
@@ -350,8 +383,8 @@ func renderDiffLine(l diffx.DiffLine, selected bool, comments int, width int) st
 		return selectedStyle.Render(body)
 	}
 	out := style.Render(body)
-	if comments > 0 {
-		out += " " + commentStyle.Render(fmt.Sprintf("●%d", comments))
+	if commentMarker != "" {
+		out += " " + commentMarker
 	}
 	return out
 }

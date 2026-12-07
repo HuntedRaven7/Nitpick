@@ -90,6 +90,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "esc":
 				m.editing = false
 				m.editor.Blur()
+				m.replyID = ""
 				m.status = "comment cancelled"
 				return m, nil
 			}
@@ -250,6 +251,12 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 	case "e":
 		cmd := m.openEditor(false)
 		return m, cmd
+	case "r":
+		cmd := m.openReplyEditor()
+		return m, cmd
+	case "v":
+		m.toggleResolveAtCursor()
+		return m, nil
 	case "d":
 		m.deleteAtCursor()
 		return m, nil
@@ -496,6 +503,7 @@ func (m *model) refreshView() {
 }
 
 func (m *model) openEditor(newComment bool) tea.Cmd {
+	m.replyID = ""
 	f, ok := m.currentFile()
 	if !ok {
 		m.status = "no file to comment on"
@@ -543,21 +551,49 @@ func (m *model) openEditor(newComment bool) tea.Cmd {
 	return nil
 }
 
+// openReplyEditor reuses the edit overlay to append a reply to the thread at
+// the cursor instead of replacing the comment itself.
+func (m *model) openReplyEditor() tea.Cmd {
+	cmd := m.openEditor(false)
+	if m.editID == "" {
+		return cmd
+	}
+	m.replyID, m.editID = m.editID, ""
+	m.editor.SetValue("")
+	m.status = fmt.Sprintf("reply to comment on line %d", m.editLine)
+	return cmd
+}
+
 func (m *model) submitEditor() {
 	body := strings.TrimSpace(m.editor.Value())
+	replyID := m.replyID
+	m.replyID = ""
 	m.editing = false
 	m.editor.Blur()
 	if body == "" {
 		m.status = "empty comment discarded"
 		return
 	}
-	if m.editID != "" {
-		m.review.Remove(m.editID)
+	if replyID != "" {
+		if !m.review.AddReply(replyID, body) {
+			m.status = "reply discarded — thread no longer exists"
+			return
+		}
+		m.saveDraft()
+		m.refreshView()
+		m.status = "reply saved"
+		return
 	}
 	c := review.NewComment(m.editFile, m.editLine, body)
 	c.LineContent = m.editContent
 	if m.editID != "" {
-		c.ID = m.editID
+		for _, existing := range m.review.Comments {
+			if existing.ID == m.editID {
+				c.ID, c.Replies, c.Resolved = existing.ID, existing.Replies, existing.Resolved
+				break
+			}
+		}
+		m.review.Remove(m.editID)
 	}
 	m.review.Add(c)
 	m.saveDraft()
@@ -565,38 +601,63 @@ func (m *model) submitEditor() {
 	m.status = fmt.Sprintf("comment saved (%d total)", len(m.review.Comments))
 }
 
-func (m *model) deleteAtCursor() {
+// commentAtCursor returns the first thread pinned to the line under the cursor.
+func (m *model) commentAtCursor() (review.Comment, bool) {
 	f, ok := m.currentFile()
 	if !ok {
-		return
+		return review.Comment{}, false
 	}
 	lineNo := 0
 	if m.fileView {
 		if m.fileLineIdx >= len(m.fileLines) {
-			return
+			return review.Comment{}, false
 		}
 		lineNo = m.fileLineIdx + 1
 	} else {
 		lines := m.currentLines()
 		if m.lineIdx >= len(lines) {
-			return
+			return review.Comment{}, false
 		}
 		lineNo = lines[m.lineIdx].NewNo
 	}
 	at := m.review.At(f.Path, lineNo)
 	if len(at) == 0 {
 		m.status = "no comment on this line"
+		return review.Comment{}, false
+	}
+	return at[0], true
+}
+
+func (m *model) deleteAtCursor() {
+	c, ok := m.commentAtCursor()
+	if !ok {
 		return
 	}
-	m.review.Remove(at[0].ID)
+	m.review.Remove(c.ID)
 	m.saveDraft()
 	m.refreshView()
 	m.status = "comment deleted"
 }
 
+func (m *model) toggleResolveAtCursor() {
+	c, ok := m.commentAtCursor()
+	if !ok {
+		return
+	}
+	resolved := !c.Resolved
+	m.review.SetResolved(c.ID, resolved)
+	m.saveDraft()
+	m.refreshView()
+	if resolved {
+		m.status = "thread resolved — excluded from the prompt"
+	} else {
+		m.status = "thread reopened"
+	}
+}
+
 func (m *model) beginSend() {
-	if len(m.review.Comments) == 0 {
-		m.status = "add a comment first (c)"
+	if len(review.Unresolved(m.review)) == 0 {
+		m.status = "no unresolved comments to send (c to add, v to reopen)"
 		return
 	}
 	prompt := review.Format(m.review, m.diff, m.repoName)

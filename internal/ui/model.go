@@ -90,6 +90,7 @@ type model struct {
 	editLine    int
 	editContent string
 	editID      string
+	replyID     string
 
 	harnessList  list.Model
 	harnesses    []agent.Harness

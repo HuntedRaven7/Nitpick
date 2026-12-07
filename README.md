@@ -43,6 +43,8 @@ The review screen has three panes: files on the left, the diff in the middle, an
 | `n` / `p` | Next or previous file |
 | `c` | Add a comment on the current line |
 | `e` | Edit the comment on the current line |
+| `r` | Reply to the comment thread on the current line |
+| `v` | Resolve or reopen the comment thread on the current line |
 | `d` | Delete the comment on the current line |
 | `s` | Send comments to an agent session |
 | `enter` | Open the full file for the selected file; submit a comment |
@@ -50,6 +52,8 @@ The review screen has three panes: files on the left, the diff in the middle, an
 | `q` | Quit |
 
 Comments attach to a line that exists in the new version of a file in the diff view. Deleted lines cannot take a comment there.
+
+A comment starts a thread. `r` adds replies to the thread under the cursor; `v` marks it resolved and dims it in the comment pane with a `✓` marker. Resolved threads stay in the draft so you can reopen them, but the prompt sent to the agent contains unresolved threads only — including their replies. Adding a reply reopens a resolved thread so new feedback is not lost.
 
 ### Full-file view
 

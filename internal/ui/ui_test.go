@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/HuntedRaven7/nitpick/internal/diffx"
 	"github.com/HuntedRaven7/nitpick/internal/gitx"
@@ -182,5 +183,65 @@ func TestVimScrollKeys(t *testing.T) {
 	m = send(m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
 	if m.lineIdx != 0 {
 		t.Errorf("ctrl+u: lineIdx = %d, want 0", m.lineIdx)
+	}
+}
+
+func TestReplyAndResolveFlow(t *testing.T) {
+	root := t.TempDir()
+	m := New(root, filepath.Join(root, "review.json"), review.Review{}, true, gitx.WorkingTree, "")
+	m = send(m, diffLoadedMsg{diff: diffx.Parse(uiSampleDiff)})
+
+	typeInto := func(text string) {
+		for _, r := range text {
+			m = press(m, r)
+		}
+		m = send(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	}
+
+	m = press(m, 'c')
+	typeInto("please fix")
+	m = press(m, 'r')
+	if !m.editing || m.replyID == "" || m.editor.Value() != "" {
+		t.Fatalf("reply editor not open: editing=%v replyID=%q value=%q", m.editing, m.replyID, m.editor.Value())
+	}
+	typeInto("on it")
+	replies := m.review.Comments[0].Replies
+	if len(replies) != 1 || replies[0].Body != "on it" {
+		t.Fatalf("replies = %+v", replies)
+	}
+	if view := ansi.Strip(m.commentsView()); !strings.Contains(view, "↳ on it") {
+		t.Errorf("reply missing from comments pane: %q", view)
+	}
+
+	m = press(m, 'k')
+	m = press(m, 'c')
+	typeInto("done item")
+	m = press(m, 'v')
+	if !m.review.Comments[1].Resolved {
+		t.Fatal("thread not resolved")
+	}
+	if view := ansi.Strip(m.commentsView()); !strings.Contains(view, "✓ resolved") {
+		t.Errorf("resolved state not visible: %q", view)
+	}
+
+	m = press(m, 'j')
+	m = press(m, 's')
+	if m.screen != screenDone {
+		t.Fatalf("screen = %v, status = %q", m.screen, m.status)
+	}
+	prompt := m.result.prompt
+	if !strings.Contains(prompt, "please fix") || !strings.Contains(prompt, "Reply: on it") {
+		t.Errorf("prompt missing unresolved thread:\n%s", prompt)
+	}
+	if strings.Contains(prompt, "done item") {
+		t.Errorf("resolved thread delivered to agent:\n%s", prompt)
+	}
+
+	// Return from the done screen before reopening the resolved thread.
+	m = send(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	m = press(m, 'k')
+	m = press(m, 'v')
+	if m.review.Comments[1].Resolved {
+		t.Fatal("thread not reopened")
 	}
 }
