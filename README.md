@@ -41,6 +41,7 @@ The review screen has three panes: files on the left, the diff in the middle, an
 | `ctrl+f` / `ctrl+b` | Move a full screen down or up |
 | `g` / `G` | Jump to the first or last diff line |
 | `n` / `p` | Next or previous file |
+| `N` | Jump to the next unresolved thread (wraps around) |
 | `c` | Add a comment on the current line |
 | `e` | Edit the comment on the current line |
 | `d` | Delete the comment on the current line |
@@ -97,12 +98,6 @@ Use `--dry-run` to build the prompt and preview it without contacting an agent:
 ## Drafts
 
 Nitpick saves comments to `.nitpick/review.json` as you add and delete them and loads that file on the next run. The `.gitignore` in this repo ignores `.nitpick/`.
-
-Press `D` on the review screen to see saved drafts. Select one and press Enter to
-reopen it, or press `n` and type a name to start a named one. Named drafts are
-saved under `.nitpick/drafts/<name>.json`; typing an existing name reopens that
-draft. The default draft path and `--review` are unchanged, and named drafts move
-with the selected worktree.
 
 ## Git worktrees
 

@@ -55,16 +55,18 @@ func (m *model) render() string {
 			body = m.reviewView()
 		case screenSession:
 			body = m.pickerView(m.sessionList.View())
-		case screenFileAction:
-			body = m.pickerView(m.actionList.View())
-		case screenConfirmDiscard:
-			body = m.confirmDiscardView()
-		case screenSessionID:
-			body = m.sessionIDView()
 		case screenDraft:
 			body = m.pickerView(m.draftList.View())
 		case screenDraftName:
 			body = m.draftNameView()
+		case screenFileAction:
+			body = m.pickerView(m.actionList.View())
+		case screenConfirmDiscard:
+			body = m.confirmDiscardView()
+		case screenConfirmSend:
+			body = m.confirmSendView()
+		case screenSessionID:
+			body = m.sessionIDView()
 		case screenSending:
 			body = m.sendingView()
 		case screenDone:
@@ -73,6 +75,9 @@ func (m *model) render() string {
 	}
 	if m.editing {
 		body = m.editorOverlay()
+	}
+	if m.showHelp {
+		body = m.helpOverlay()
 	}
 	return lipgloss.JoinVertical(lipgloss.Left, header, body, footer)
 }
@@ -84,6 +89,17 @@ func (m model) headerView() string {
 		agents += h.Icon() + " " + h.Name() + "  "
 	}
 	line := fmt.Sprintf(" %s  %s  %s", titleStyle.Render("nitpick"), accentStyle.Render(m.repoName), dimStyle.Render(label))
+	if len(m.diff.Files) > 0 {
+		stats := m.diff.Stats()
+		files := fmt.Sprintf("%d file", stats.Files)
+		if stats.Files != 1 {
+			files += "s"
+		}
+		line += "  " + dimStyle.Render(files) +
+			"  " + addedStyle.Render(fmt.Sprintf("+%d", stats.Additions)) +
+			"  " + deletedStyle.Render(fmt.Sprintf("-%d", stats.Deletions)) +
+			"  " + commentStyle.Render(fmt.Sprintf("%d unresolved", len(review.Unresolved(m.review))))
+	}
 	if m.fileView {
 		if f, ok := m.currentFile(); ok {
 			line += "  " + accentStyle.Render("FILE: "+f.Path)
@@ -110,21 +126,23 @@ func (m model) sourceLabel() string {
 	}
 }
 
-func (m model) footerView() string {
+func (m model) footerHints() string {
 	hints := "j/k move · enter select · q quit"
 	switch m.screen {
 	case screenWorktree:
 		hints = "j/k worktrees · enter review selected · q quit"
 	case screenReview:
 		if m.fileView {
-			hints = "j/k file lines · enter open file · esc back to diff · n/p files · c comment · r reply · v resolve · e edit · d delete · a actions · D drafts · s send · q quit"
+			hints = "j/k file lines · enter open file · esc back to diff · n/p files · N next unresolved · c comment · r reply · v resolve · e edit · d delete · a actions · D drafts · s send · q quit"
 		} else {
-			hints = "j/k diff lines · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · c comment · r reply · v resolve · e edit · d delete · a actions · D drafts · s send · q quit"
+			hints = "j/k diff lines · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · N next unresolved · c comment · r reply · v resolve · e edit · d delete · a actions · D drafts · s send · q quit"
 		}
 	case screenFileAction:
 		hints = "j/k move · enter run action · esc back · q quit"
 	case screenConfirmDiscard:
 		hints = "y confirm discard · enter/esc/n cancel"
+	case screenConfirmSend:
+		hints = "y/enter send · esc/n cancel"
 	case screenRef:
 		if m.source == gitx.PR {
 			hints = "PR number or URL · enter confirm · esc back"
@@ -133,27 +151,26 @@ func (m model) footerView() string {
 		}
 	case screenSession:
 		hints = "type to filter by title/ID · ↑/↓ move · enter send · esc clear/back · i manual ID when empty · q quit"
-		hints = "j/k move · enter send · i enter session ID for highlighted agent · esc back · q quit"
 	case screenSessionID:
-		hints = "type a session ID · enter send · esc back"
-	case screenDraft:
-		hints = "j/k drafts · enter reopen · n new named draft · esc back"
-	case screenDraftName:
-		hints = "type a draft name · enter start/reopen · esc back"
+		hints = "type a session ID · enter review prompt · esc back"
 	case screenSending:
 		hints = "please wait…"
 	case screenDone:
 		hints = "enter/esc back to review · q quit"
 	}
 	if m.editing {
-		hints = "enter submit · esc cancel"
+		return "enter submit · esc cancel"
 	}
+	return hints
+}
+
+func (m model) footerView() string {
 	status := dimStyle.Render(m.status)
 	if m.loadErr != nil || (m.screen == screenDone && m.result.err != nil) {
 		status = errorStyle.Render(m.status)
 	}
 	return lipgloss.NewStyle().Width(m.width).Render(
-		lipgloss.JoinVertical(lipgloss.Left, status, dimStyle.Render(hints)))
+		lipgloss.JoinVertical(lipgloss.Left, status, dimStyle.Render(m.footerHints())))
 }
 
 func (m model) pickerView(content string) string {
@@ -171,13 +188,21 @@ func (m model) confirmDiscardView() string {
 	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
 }
 
-func (m model) refView() string {
+func (m model) confirmSendView() string {
+	agentName := "unknown"
+	if m.chosen != nil {
+		agentName = m.chosen.Name()
+	}
 	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left,
-		titleStyle.Render(map[bool]string{true: "Pull request to review", false: "Ref to compare against HEAD"}[m.source == gitx.PR]),
+		titleStyle.Render("Send these comments?"),
 		"",
-		accentStyle.Render(m.refBuf)+dimStyle.Render("▍"),
+		dimStyle.Render(fmt.Sprintf("Agent: %s", agentName)),
+		dimStyle.Render(fmt.Sprintf("Session: %s", m.pending.sessionLabel)),
 		"",
-		dimStyle.Render(map[bool]string{true: "Blank reviews the current branch PR.", false: "Usually main or develop."}[m.source == gitx.PR])))
+		dimStyle.Render("Prompt to send:"),
+		m.pending.prompt,
+		"",
+		dimStyle.Render("y/enter send · esc cancel")))
 	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
 }
 
@@ -189,6 +214,16 @@ func (m model) draftNameView() string {
 		"",
 		dimStyle.Render("Letters, digits, - and _ are kept; the rest become -."),
 		dimStyle.Render("An existing name reopens that draft.")))
+	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
+}
+
+func (m model) refView() string {
+	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left,
+		titleStyle.Render(map[bool]string{true: "Pull request to review", false: "Ref to compare against HEAD"}[m.source == gitx.PR]),
+		"",
+		accentStyle.Render(m.refBuf)+dimStyle.Render("▍"),
+		"",
+		dimStyle.Render(map[bool]string{true: "Blank reviews the current branch PR.", false: "Usually main or develop."}[m.source == gitx.PR])))
 	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
 }
 
@@ -324,6 +359,16 @@ func (m model) commentsView() string {
 		b.WriteString(dimStyle.Render("None on this file. Press c on a line to add one."))
 	}
 	return b.String()
+}
+
+func (m model) helpOverlay() string {
+	lines := []string{titleStyle.Render("Keyboard help"), ""}
+	for _, hint := range strings.Split(m.footerHints(), " · ") {
+		lines = append(lines, dimStyle.Render(hint))
+	}
+	lines = append(lines, "", dimStyle.Render("any key or esc close"))
+	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left, lines...))
+	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
 }
 
 func (m model) editorOverlay() string {
