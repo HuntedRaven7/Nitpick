@@ -225,7 +225,7 @@ func TestSessionFilterByID(t *testing.T) {
 		agent.Session{ID: "ses_other", Title: "another", UpdatedAt: time.Now()},
 	)
 
-	m = typeFilter(m, "identifier")
+	m = typeFilter(m, "longident")
 	if got := visibleSessionTitles(m); !reflect.DeepEqual(got, []string{"unrelated title"}) {
 		t.Fatalf("visible = %v, want the session whose full ID matches", got)
 	}
@@ -261,7 +261,7 @@ func TestSessionFilterBackspaceAndQuitKey(t *testing.T) {
 		agent.Session{ID: "ses_aaa", Title: "fix auth bug", UpdatedAt: time.Now()},
 	)
 
-	m = typeFilter(m, "fixq")
+	m = typeFilter(m, "authq")
 	if got := visibleSessionTitles(m); len(got) != 0 {
 		t.Fatalf("visible = %v, want no matches", got)
 	}
