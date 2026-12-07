@@ -27,7 +27,11 @@ type opencodeSession struct {
 }
 
 func (Opencode) ListSessions(repoRoot string) ([]Session, error) {
-	cmd := exec.Command("opencode", "session", "list", "--format", "json")
+	bin := resolveBinary("opencode")
+	if bin == "" {
+		return nil, fmt.Errorf("opencode not found on PATH or in a Homebrew prefix")
+	}
+	cmd := exec.Command(bin, "session", "list", "--format", "json")
 	cmd.Dir = repoRoot
 	out, err := cmd.Output()
 	if err != nil {
