@@ -2,6 +2,10 @@
 # Copy to $XDG_CONFIG_HOME/nitpick/config.toml (or ~/.config/nitpick/config.toml)
 # and edit. A missing file is fine; Nitpick uses its built-in defaults.
 
+# Set to "ascii" for plain agent badges when your terminal has no Nerd Font.
+# Unset keeps the default glyphs; per-agent icon overrides still win.
+# icons = "ascii"
+
 [defaults]
 source = "working-tree"   # working-tree, staged, ref, or pr
 ref = "main"              # used when source is "ref"

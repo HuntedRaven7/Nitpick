@@ -189,7 +189,9 @@ permission_mode = "acceptEdits"
 Command-line flags and `NITPICK_*` environment variables take precedence over
 the file. `[agents.<id>]` keys are the agent IDs shown in the session picker;
 `session_dir` maps to that agent's existing path override, and unknown keys
-are ignored.
+are ignored. Set top-level `icons = "ascii"` to show plain bracketed agent
+badges instead of Nerd Font glyphs; unset keeps the glyphs, and per-agent icon
+overrides still win.
 
 ## Releases
 

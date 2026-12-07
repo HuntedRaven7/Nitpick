@@ -31,4 +31,16 @@ test -x "$binary"
 grep -q '"body": "ci comment"' "$repo/.nitpick/review.json"
 grep -q 'Dry run' "$repo/e2e.log"
 grep -q 'a.txt:2' "$repo/e2e.log"
+
+# CLI surface: every command runs without contacting an agent or GitHub.
+"$binary" --version | grep -q '^nitpick '
+"$binary" --help | grep -q 'Examples:'
+"$binary" --config "$repo/no-config.toml" doctor | grep -q 'nitpick doctor'
+"$binary" --config "$repo/no-config.toml" config check | grep -q 'SETTING'
+"$binary" completion bash | grep -q 'complete -F'
+"$binary" completion zsh | grep -q '#compdef nitpick'
+"$binary" completion fish | grep -q 'complete -c nitpick'
+(cd "$repo" && "$binary" --review "$repo/.nitpick/review.json" --export "$repo/export" >/dev/null)
+test -f "$repo/export/export.md"
+test -f "$repo/export/export.patch"
 printf 'e2e ok\n'
