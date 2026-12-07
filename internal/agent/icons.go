@@ -18,6 +18,10 @@ const (
 	baseIconCursor   = "\uf245" // nf-fa-mouse-pointer
 	baseIconGemini   = "\uf185" // nf-fa-sun
 	baseIconAider    = "\uf075" // nf-fa-comment
+	baseIconAmp      = "\uf0e7" // nf-fa-bolt
+	baseIconKilo     = "\uf496" // nf-fa-balance-scale
+	baseIconRoo      = "\uf0ac" // nf-fa-globe
+	baseIconWindsurf = "\uf072" // nf-fa-paper-plane
 )
 
 func icon(id, fallback string) string {

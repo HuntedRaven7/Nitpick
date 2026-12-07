@@ -25,8 +25,7 @@ func deliverDoneMarkers(t *testing.T, script string, saved review.Review) *model
 	m := streamingModel(t, script)
 	m.review = saved
 
-	var cmd tea.Cmd
-	m, cmd = sendWithCmd(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	m, cmd := pickAndConfirm(t, m)
 	if m.screen != screenSending || cmd == nil {
 		t.Fatalf("screen = %v, cmd = %v, want a started delivery", m.screen, cmd)
 	}

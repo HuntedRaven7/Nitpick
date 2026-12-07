@@ -16,6 +16,10 @@ var All = []Harness{
 	Cursor{},
 	Gemini{},
 	Aider{},
+	Amp{},
+	Kilo{},
+	Roo{},
+	Windsurf{},
 }
 
 // Detected returns the harnesses whose binary is on PATH.

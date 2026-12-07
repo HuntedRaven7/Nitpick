@@ -97,7 +97,7 @@ func TestRunHarnessStreamReportsFailure(t *testing.T) {
 func TestSendStreamCommands(t *testing.T) {
 	bin := t.TempDir()
 	logFile := filepath.Join(bin, "args.log")
-	for _, name := range []string{"opencode", "claude", "codex", "pi", "copilot", "cline", "cn", "cursor-agent", "gemini", "aider"} {
+	for _, name := range []string{"opencode", "claude", "codex", "pi", "copilot", "cline", "cn", "cursor-agent", "gemini", "aider", "amp", "kilo", "roo", "windsurf"} {
 		script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + logFile + "\n"
 		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
 			t.Fatal(err)
@@ -139,6 +139,10 @@ func TestSendStreamCommands(t *testing.T) {
 		"-p --resume ses_42 explain this",
 		"-p --approval-mode auto_edit --resume ses_42 explain this",
 		"--yes-always --restore-chat-history --chat-history-file .aider.chat.history.md --message explain this",
+		"threads continue ses_42 -x explain this",
+		"run --session ses_42 explain this",
+		"--print --session-id ses_42 explain this",
+		"--print --resume ses_42 explain this",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %d commands: %q", len(got), got)
