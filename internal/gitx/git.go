@@ -14,10 +14,11 @@ const (
 	WorkingTree Source = "working-tree"
 	Staged      Source = "staged"
 	Ref         Source = "ref"
+	PR          Source = "pr"
 )
 
 // Labels for the startup picker, in display order.
-var Sources = []Source{WorkingTree, Staged, Ref}
+var Sources = []Source{WorkingTree, Staged, Ref, PR}
 
 func (s Source) Label() string {
 	switch s {
@@ -27,6 +28,8 @@ func (s Source) Label() string {
 		return "Staged only (index vs HEAD)"
 	case Ref:
 		return "Ref vs HEAD (e.g. main)"
+	case PR:
+		return "GitHub PR (number or URL)"
 	default:
 		return string(s)
 	}
@@ -129,6 +132,12 @@ func Diff(root string, source Source, ref string) (string, error) {
 		return base + untrackedDiffs(root), nil
 	case Staged:
 		return run(root, "diff", "--no-color", "--cached")
+	case PR:
+		selector := strings.TrimSpace(ref)
+		if selector == "" {
+			return runGH(root, "pr", "diff")
+		}
+		return runGH(root, "pr", "diff", selector)
 	case Ref:
 		ref = strings.TrimSpace(ref)
 		if ref == "" {
@@ -166,6 +175,23 @@ func untrackedDiffs(root string) string {
 		b.Write(diff)
 	}
 	return b.String()
+}
+
+func runGH(dir string, args ...string) (string, error) {
+	return runCmd("gh", dir, args...)
+}
+
+func runCmd(bin, dir string, args ...string) (string, error) {
+	cmd := exec.Command(bin, args...)
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			return "", fmt.Errorf("%s %s: %s", bin, strings.Join(args, " "), strings.TrimSpace(string(ee.Stderr)))
+		}
+		return "", fmt.Errorf("%s %s: %w", bin, strings.Join(args, " "), err)
+	}
+	return string(out), nil
 }
 
 func run(dir string, args ...string) (string, error) {

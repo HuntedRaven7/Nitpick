@@ -168,7 +168,7 @@ func (m *model) updateSource(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 			return m, cmd
 		}
 		m.source = gitx.Source(item.id)
-		if m.source == gitx.Ref {
+		if m.source == gitx.Ref || m.source == gitx.PR {
 			m.screen = screenRef
 			m.status = "Type a ref, then Enter. Blank means main."
 			return m, nil
@@ -188,7 +188,7 @@ func (m *model) updateRef(key string) (tea.Model, tea.Cmd) {
 		}
 		m.status = "loading diff…"
 		m.loading = true
-		return m, loadDiffCmd(m.repoRoot, gitx.Ref, m.refBuf)
+		return m, loadDiffCmd(m.repoRoot, m.source, m.refBuf)
 	case "esc":
 		m.screen = screenSource
 		return m, nil

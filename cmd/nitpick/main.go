@@ -15,8 +15,9 @@ import (
 )
 
 func main() {
-	sourceFlag := flag.String("source", "", "diff source: working-tree, staged, or ref")
+	sourceFlag := flag.String("source", "", "diff source: working-tree, staged, ref, or pr")
 	refFlag := flag.String("ref", "", "ref to compare with HEAD when --source=ref")
+	prFlag := flag.String("pr", "", "GitHub PR number or URL to review (implies --source=pr)")
 	reviewFlag := flag.String("review", "", "path to the saved review draft")
 	dryRun := flag.Bool("dry-run", false, "build the prompt but do not send it to an agent")
 	flag.Parse()
@@ -39,8 +40,10 @@ func main() {
 		source = gitx.Staged
 	case "ref":
 		source = gitx.Ref
+	case "pr":
+		source = gitx.PR
 	default:
-		fail(fmt.Errorf("unknown --source %q (want working-tree, staged, or ref)", *sourceFlag))
+		fail(fmt.Errorf("unknown --source %q (want working-tree, staged, ref, or pr)", *sourceFlag))
 	}
 
 	draftPath := *reviewFlag
@@ -52,7 +55,15 @@ func main() {
 		fail(err)
 	}
 
-	m := ui.New(root, draftPath, saved, *dryRun, source, *refFlag)
+	selector := *refFlag
+	if *prFlag != "" {
+		if source != "" && source != gitx.PR {
+			fail(fmt.Errorf("--pr cannot be combined with --source=%s", source))
+		}
+		source, selector = gitx.PR, *prFlag
+	}
+
+	m := ui.New(root, draftPath, saved, *dryRun, source, selector)
 	p := tea.NewProgram(m)
 	if _, err := p.Run(); err != nil {
 		fail(err)

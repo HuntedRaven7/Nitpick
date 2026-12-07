@@ -149,6 +149,8 @@ func New(root, draftPath string, saved review.Review, dryRun bool, preset gitx.S
 			desc = "Only what is staged in the index"
 		case gitx.Ref:
 			desc = "Type a ref such as main or develop"
+		case gitx.PR:
+			desc = "Type a PR number or URL, or leave blank for the current branch"
 		}
 		sourceItems = append(sourceItems, choice{title: fmt.Sprintf("%d. %s", i+1, s.Label()), desc: desc, id: string(s)})
 	}

@@ -97,6 +97,8 @@ func (m model) sourceLabel() string {
 		return "staged vs HEAD"
 	case gitx.Ref:
 		return m.refBuf + " vs HEAD"
+	case gitx.PR:
+		return "PR " + m.refBuf
 	default:
 		return "choose a source"
 	}
@@ -116,7 +118,11 @@ func (m model) footerView() string {
 	case screenConfirmDiscard:
 		hints = "y confirm discard · enter/esc/n cancel"
 	case screenRef:
-		hints = "type a ref · enter confirm · esc back"
+		if m.source == gitx.PR {
+			hints = "PR number or URL · enter confirm · esc back"
+		} else {
+			hints = "type a ref · enter confirm · esc back"
+		}
 	case screenSession:
 		hints = "type to filter by title/ID · ↑/↓ move · enter send · esc clear/back · i manual ID when empty · q quit"
 		hints = "j/k move · enter send · i enter session ID for highlighted agent · esc back · q quit"
@@ -155,11 +161,11 @@ func (m model) confirmDiscardView() string {
 
 func (m model) refView() string {
 	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left,
-		titleStyle.Render("Ref to compare against HEAD"),
+		titleStyle.Render(map[bool]string{true: "Pull request to review", false: "Ref to compare against HEAD"}[m.source == gitx.PR]),
 		"",
 		accentStyle.Render(m.refBuf)+dimStyle.Render("▍"),
 		"",
-		dimStyle.Render("Usually main or develop.")))
+		dimStyle.Render(map[bool]string{true: "Blank reviews the current branch PR.", false: "Usually main or develop."}[m.source == gitx.PR])))
 	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
 }
 
