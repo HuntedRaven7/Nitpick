@@ -7,9 +7,11 @@ import (
 	"strings"
 	"testing"
 
+	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/HuntedRaven7/nitpick/internal/agent"
 	"github.com/HuntedRaven7/nitpick/internal/diffx"
 	"github.com/HuntedRaven7/nitpick/internal/gitx"
 	"github.com/HuntedRaven7/nitpick/internal/review"
@@ -40,6 +42,107 @@ func send(m *model, msg tea.Msg) *model {
 func press(m *model, key rune) *model {
 	k := tea.KeyPressMsg{Code: key, Text: string(key)}
 	return send(m, k)
+}
+
+func sendWithCmd(m *model, msg tea.Msg) (*model, tea.Cmd) {
+	next, cmd := m.Update(msg)
+	return next.(*model), cmd
+}
+
+func streamingModel(t *testing.T, script string) *model {
+	t.Helper()
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "opencode"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	root := t.TempDir()
+	m := New(root, filepath.Join(root, "review.json"), review.Review{}, false, gitx.WorkingTree, "")
+	m = send(m, diffLoadedMsg{diff: diffx.Parse(uiSampleDiff)})
+	m.width, m.height = 100, 30
+	m.resize()
+	m.chosen = agent.Opencode{}
+	m.sessionList.SetItems([]list.Item{choice{title: "ses_1", desc: "ses_1 · Jan 2", id: "ses_1"}})
+	m.screen = screenSession
+	return m
+}
+
+func TestDeliveryStreamsOutputThenSummarizes(t *testing.T) {
+	m := streamingModel(t, "#!/bin/sh\nprintf 'working line\\n'\nprintf 'finished line\\n'\n")
+
+	m, cmd := sendWithCmd(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.screen != screenSending {
+		t.Fatalf("screen = %v, want screenSending", m.screen)
+	}
+	if cmd == nil {
+		t.Fatal("no delivery command returned")
+	}
+	started, ok := cmd().(sendStartedMsg)
+	if !ok || started.err != nil {
+		t.Fatalf("start = %#v, err = %v", started, started.err)
+	}
+
+	m, cmd = sendWithCmd(m, started)
+	for _, want := range []string{"working line", "finished line"} {
+		msg := cmd()
+		line, ok := msg.(streamLineMsg)
+		if !ok {
+			t.Fatalf("message = %T, want streamLineMsg", msg)
+		}
+		m, cmd = sendWithCmd(m, line)
+		if !strings.Contains(m.render(), want) {
+			t.Errorf("streamed view is missing %q: %s", want, m.render())
+		}
+	}
+
+	msg := cmd()
+	if _, ok := msg.(streamDoneMsg); !ok {
+		t.Fatalf("message = %T, want streamDoneMsg", msg)
+	}
+	m, _ = sendWithCmd(m, msg)
+	if m.screen != screenDone || m.result.err != nil {
+		t.Fatalf("screen = %v, err = %v", m.screen, m.result.err)
+	}
+	if m.status != "comments sent" || !strings.Contains(m.render(), "finished line") {
+		t.Fatalf("summary = %q, view = %s", m.status, m.render())
+	}
+
+	m = press(m, tea.KeyEnter)
+	if m.screen != screenReview || m.status != "comments sent" {
+		t.Fatalf("after return: screen = %v, status = %q", m.screen, m.status)
+	}
+}
+
+func TestDeliveryStreamsFailureThenSummarizes(t *testing.T) {
+	m := streamingModel(t, "#!/bin/sh\nprintf 'agent failed\\n' >&2\nexit 1\n")
+
+	m, cmd := sendWithCmd(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	started := cmd().(sendStartedMsg)
+	m, cmd = sendWithCmd(m, started)
+	for {
+		msg := cmd()
+		if _, ok := msg.(streamLineMsg); ok {
+			m, cmd = sendWithCmd(m, msg)
+			continue
+		}
+		if _, ok := msg.(streamDoneMsg); !ok {
+			t.Fatalf("message = %T, want streamDoneMsg", msg)
+		}
+		m, _ = sendWithCmd(m, msg)
+		break
+	}
+	if m.screen != screenDone || m.result.err == nil {
+		t.Fatalf("screen = %v, err = %v", m.screen, m.result.err)
+	}
+	if m.status != "delivery failed" || !strings.Contains(m.render(), "Delivery failed") {
+		t.Fatalf("summary = %q, view = %s", m.status, m.render())
+	}
+
+	m = press(m, tea.KeyEnter)
+	if m.screen != screenReview || m.status != "delivery failed" {
+		t.Fatalf("after return: screen = %v, status = %q", m.screen, m.status)
+	}
 }
 
 func TestCommentFlow(t *testing.T) {
