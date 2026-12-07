@@ -109,6 +109,7 @@ type model struct {
 
 	editor      textarea.Model
 	editing     bool
+	showHelp    bool
 	editFile    string
 	editLine    int
 	editContent string

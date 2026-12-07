@@ -70,6 +70,9 @@ func (m *model) render() string {
 	if m.editing {
 		body = m.editorOverlay()
 	}
+	if m.showHelp {
+		body = m.helpOverlay()
+	}
 	return lipgloss.JoinVertical(lipgloss.Left, header, body, footer)
 }
 
@@ -117,7 +120,7 @@ func (m model) sourceLabel() string {
 	}
 }
 
-func (m model) footerView() string {
+func (m model) footerHints() string {
 	hints := "j/k move · enter select · q quit"
 	switch m.screen {
 	case screenWorktree:
@@ -149,14 +152,18 @@ func (m model) footerView() string {
 		hints = "enter/esc back to review · q quit"
 	}
 	if m.editing {
-		hints = "enter submit · esc cancel"
+		return "enter submit · esc cancel"
 	}
+	return hints
+}
+
+func (m model) footerView() string {
 	status := dimStyle.Render(m.status)
 	if m.loadErr != nil || (m.screen == screenDone && m.result.err != nil) {
 		status = errorStyle.Render(m.status)
 	}
 	return lipgloss.NewStyle().Width(m.width).Render(
-		lipgloss.JoinVertical(lipgloss.Left, status, dimStyle.Render(hints)))
+		lipgloss.JoinVertical(lipgloss.Left, status, dimStyle.Render(m.footerHints())))
 }
 
 func (m model) pickerView(content string) string {
@@ -316,6 +323,16 @@ func (m model) commentsView() string {
 		b.WriteString(dimStyle.Render("None on this file. Press c on a line to add one."))
 	}
 	return b.String()
+}
+
+func (m model) helpOverlay() string {
+	lines := []string{titleStyle.Render("Keyboard help"), ""}
+	for _, hint := range strings.Split(m.footerHints(), " · ") {
+		lines = append(lines, dimStyle.Render(hint))
+	}
+	lines = append(lines, "", dimStyle.Render("any key or esc close"))
+	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left, lines...))
+	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
 }
 
 func (m model) editorOverlay() string {
