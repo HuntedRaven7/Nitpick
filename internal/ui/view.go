@@ -112,10 +112,14 @@ func (m model) footerView() string {
 	case screenWorktree:
 		hints = "j/k worktrees · enter review selected · q quit"
 	case screenReview:
+		publishHint := ""
+		if m.source == gitx.PR {
+			publishHint = " · P publish"
+		}
 		if m.fileView {
-			hints = "j/k file lines · enter open file · esc back to diff · n/p files · c comment · r reply · v resolve · e edit · d delete · a actions · s send · q quit"
+			hints = "j/k file lines · enter open file · esc back to diff · n/p files · c comment · r reply · v resolve · e edit · d delete · a actions · s send" + publishHint + " · q quit"
 		} else {
-			hints = "j/k diff lines · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · c comment · r reply · v resolve · e edit · d delete · a actions · s send · q quit"
+			hints = "j/k diff lines · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · c comment · r reply · v resolve · e edit · d delete · a actions · s send" + publishHint + " · q quit"
 		}
 	case screenFileAction:
 		hints = "j/k move · enter run action · esc back · q quit"
@@ -141,7 +145,7 @@ func (m model) footerView() string {
 		hints = "enter submit · esc cancel"
 	}
 	status := dimStyle.Render(m.status)
-	if m.loadErr != nil || (m.screen == screenDone && m.result.err != nil) {
+	if m.loadErr != nil || m.publishErr != nil || (m.screen == screenDone && m.result.err != nil) {
 		status = errorStyle.Render(m.status)
 	}
 	return lipgloss.NewStyle().Width(m.width).Render(
@@ -339,10 +343,15 @@ func (m model) doneView() string {
 	headline := accentStyle.Render("Comments sent")
 	if m.result.err != nil {
 		headline = errorStyle.Render("Delivery failed: " + m.result.err.Error())
+	} else if m.publishMode {
+		headline = accentStyle.Render("Dry run — nothing was published")
 	} else if m.dryRun {
 		headline = accentStyle.Render("Dry run — nothing was sent")
 	}
 	meta := dimStyle.Render(fmt.Sprintf("agent: %s   target: %s", m.result.harness, m.result.session))
+	if m.publishMode {
+		meta = dimStyle.Render("target: " + m.result.session)
+	}
 	prompt := m.result.prompt
 	lines := strings.Split(prompt, "\n")
 	if len(lines) > 18 {

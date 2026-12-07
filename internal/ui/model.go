@@ -77,6 +77,12 @@ type streamLineMsg struct{ line string }
 
 type streamDoneMsg struct{ err error }
 
+type publishResultMsg struct {
+	err      error
+	count    int
+	selector string
+}
+
 type model struct {
 	repoRoot    string
 	initialRoot string
@@ -127,6 +133,9 @@ type model struct {
 	status  string
 	loading bool
 	result  sendResultMsg
+
+	publishErr  error
+	publishMode bool
 
 	stream       *agent.Stream
 	streamOutput string
@@ -257,6 +266,15 @@ func startSendCmd(h agent.Harness, root, sessionID, prompt string) tea.Cmd {
 	return func() tea.Msg {
 		stream, err := h.SendStream(context.Background(), root, sessionID, prompt)
 		return sendStartedMsg{stream: stream, err: err}
+	}
+}
+
+// publishCmd posts unresolved threads to the PR in the background so the TUI
+// keeps rendering while gh is running.
+func publishCmd(root, selector string, comments []gitx.InlineComment) tea.Cmd {
+	return func() tea.Msg {
+		err := gitx.PublishReview(root, selector, comments)
+		return publishResultMsg{err: err, count: len(comments), selector: selector}
 	}
 }
 

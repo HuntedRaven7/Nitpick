@@ -178,12 +178,22 @@ func untrackedDiffs(root string) string {
 }
 
 func runGH(dir string, args ...string) (string, error) {
-	return runCmd("gh", dir, args...)
+	return runCmdInput("gh", dir, "", args...)
+}
+
+// runGHInput runs gh with input fed to standard input (used by gh api --input -).
+func runGHInput(dir, input string, args ...string) (string, error) {
+	return runCmdInput("gh", dir, input, args...)
 }
 
 func runCmd(bin, dir string, args ...string) (string, error) {
+	return runCmdInput(bin, dir, "", args...)
+}
+
+func runCmdInput(bin, dir, input string, args ...string) (string, error) {
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = dir
+	cmd.Stdin = strings.NewReader(input)
 	out, err := cmd.Output()
 	if err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {
