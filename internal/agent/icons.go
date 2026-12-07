@@ -12,6 +12,7 @@ const (
 	baseIconClaude   = "\uf005" // nf-fa-star
 	baseIconCodex    = "\uf121" // nf-fa-code
 	baseIconPi       = "\uf1ec" // nf-fa-calculator
+	baseIconCopilot  = "\uf09b" // nf-fa-github
 	baseIconCline    = "\uf135" // nf-fa-rocket
 	baseIconContinue = "\uf0c3" // nf-fa-puzzle-piece
 	baseIconCursor   = "\uf245" // nf-fa-mouse-pointer

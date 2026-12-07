@@ -65,6 +65,7 @@ agents, icons) -> `session` (that harness's sessions for this repo) -> `sending`
 ## Delivery
 
 Headless continue: `opencode run --session ID`, `claude -p --resume ID`,
+`codex exec resume ID`, `pi --session ID --print`, `copilot -p PROMPT --resume=ID`.
 `codex exec resume ID`, `pi --session ID --print`, `cline --id ID`. All with `cmd.Dir = repoRoot`.
 `codex exec resume ID`, `pi --session ID --print`, `cn -p --fork ID`.
 `codex exec resume ID`, `pi --session ID --print`, `cursor-agent -p --resume ID`.

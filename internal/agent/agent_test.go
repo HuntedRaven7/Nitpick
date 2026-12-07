@@ -116,6 +116,7 @@ func TestContinueListSessionsUsesGlobalDir(t *testing.T) {
 func TestMissingSessionDirIsEmpty(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "nope")
 	for _, check := range []func(string, string) ([]Session, error){
+		claudeSessionsIn, codexSessionsIn, piSessionsIn, copilotSessionsIn,
 		claudeSessionsIn, codexSessionsIn, piSessionsIn, continueSessionsIn,
 		claudeSessionsIn, codexSessionsIn, piSessionsIn, cursorSessionsIn,
 	} {
