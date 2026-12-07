@@ -61,6 +61,10 @@ func (m *model) render() string {
 			body = m.confirmDiscardView()
 		case screenSessionID:
 			body = m.sessionIDView()
+		case screenDraft:
+			body = m.pickerView(m.draftList.View())
+		case screenDraftName:
+			body = m.draftNameView()
 		case screenSending:
 			body = m.sendingView()
 		case screenDone:
@@ -113,9 +117,9 @@ func (m model) footerView() string {
 		hints = "j/k worktrees · enter review selected · q quit"
 	case screenReview:
 		if m.fileView {
-			hints = "j/k file lines · enter open file · esc back to diff · n/p files · c comment · r reply · v resolve · e edit · d delete · a actions · s send · q quit"
+			hints = "j/k file lines · enter open file · esc back to diff · n/p files · c comment · r reply · v resolve · e edit · d delete · a actions · D drafts · s send · q quit"
 		} else {
-			hints = "j/k diff lines · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · c comment · r reply · v resolve · e edit · d delete · a actions · s send · q quit"
+			hints = "j/k diff lines · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · c comment · r reply · v resolve · e edit · d delete · a actions · D drafts · s send · q quit"
 		}
 	case screenFileAction:
 		hints = "j/k move · enter run action · esc back · q quit"
@@ -132,6 +136,10 @@ func (m model) footerView() string {
 		hints = "j/k move · enter send · i enter session ID for highlighted agent · esc back · q quit"
 	case screenSessionID:
 		hints = "type a session ID · enter send · esc back"
+	case screenDraft:
+		hints = "j/k drafts · enter reopen · n new named draft · esc back"
+	case screenDraftName:
+		hints = "type a draft name · enter start/reopen · esc back"
 	case screenSending:
 		hints = "please wait…"
 	case screenDone:
@@ -170,6 +178,17 @@ func (m model) refView() string {
 		accentStyle.Render(m.refBuf)+dimStyle.Render("▍"),
 		"",
 		dimStyle.Render(map[bool]string{true: "Blank reviews the current branch PR.", false: "Usually main or develop."}[m.source == gitx.PR])))
+	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
+}
+
+func (m model) draftNameView() string {
+	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left,
+		titleStyle.Render("New review draft"),
+		"",
+		accentStyle.Render(m.draftNameBuf)+dimStyle.Render("▍"),
+		"",
+		dimStyle.Render("Letters, digits, - and _ are kept; the rest become -."),
+		dimStyle.Render("An existing name reopens that draft.")))
 	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
 }
 

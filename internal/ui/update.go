@@ -129,6 +129,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		}
 		if key == "q" && m.screen != screenSending && m.screen != screenRef && m.screen != screenSessionID &&
+			m.screen != screenDraft && m.screen != screenDraftName &&
 			!(m.screen == screenSession && m.sessionFilter != "") {
 			return m, tea.Quit
 		}
@@ -150,6 +151,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateConfirmDiscard(key)
 		case screenSessionID:
 			return m.updateSessionID(key)
+		case screenDraft:
+			return m.updateDraft(msg, key)
+		case screenDraftName:
+			return m.updateDraftName(key)
 		case screenDone:
 			if key == "esc" || key == "enter" {
 				m.screen = screenReview
@@ -170,13 +175,18 @@ func (m *model) updateWorktree(msg tea.KeyPressMsg, key string) (tea.Model, tea.
 		root := item.id
 		m.repoRoot = root
 		m.repoName = filepath.Base(root)
-		if m.initialRoot != "" && m.draftPath == DefaultDraftPath(m.initialRoot) {
-			m.draftPath = DefaultDraftPath(root)
-			saved, err := review.Load(m.draftPath)
+		if m.initialRoot != "" && (m.draftPath == DefaultDraftPath(m.initialRoot) || review.IsNamedDraftPath(m.draftPath, m.initialRoot)) {
+			rel, err := filepath.Rel(m.initialRoot, m.draftPath)
 			if err != nil {
 				m.status = err.Error()
 			} else {
-				m.review = saved
+				m.draftPath = filepath.Join(root, rel)
+				saved, err := review.Load(m.draftPath)
+				if err != nil {
+					m.status = err.Error()
+				} else {
+					m.review = saved
+				}
 			}
 		}
 		if m.source != "" {
@@ -327,6 +337,8 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 		return m.openActionMenu()
 	case "s":
 		return m, m.beginSend()
+	case "D", "shift+d":
+		return m.openDrafts()
 	}
 	var cmd tea.Cmd
 	m.vp, cmd = m.vp.Update(msg)
@@ -486,6 +498,113 @@ func (m *model) updateSessionID(key string) (tea.Model, tea.Cmd) {
 		m.sessionIDBuf += text
 	}
 	return m, nil
+}
+
+// openDrafts shows the drafts kept for the current worktree.
+func (m *model) openDrafts() (tea.Model, tea.Cmd) {
+	m.buildDraftItems()
+	m.draftList.Select(0)
+	m.screen = screenDraft
+	m.status = "enter to reopen a draft · n to start a named draft"
+	return m, nil
+}
+
+func (m *model) buildDraftItems() {
+	drafts, err := review.Drafts(m.repoRoot)
+	if err != nil {
+		m.status = err.Error()
+		return
+	}
+	m.drafts = drafts
+	items := make([]list.Item, 0, len(drafts))
+	for _, d := range drafts {
+		name := d.Name
+		if name == "" {
+			name = "default"
+		}
+		items = append(items, choice{title: name, desc: d.Path, id: d.Name})
+	}
+	m.draftList.SetItems(items)
+}
+
+func (m *model) updateDraft(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cmd) {
+	if key == "esc" {
+		m.screen = screenReview
+		return m, nil
+	}
+	if key == "n" {
+		m.draftNameBuf = ""
+		m.screen = screenDraftName
+		m.status = "type a draft name, then Enter"
+		return m, nil
+	}
+	var cmd tea.Cmd
+	m.draftList, cmd = m.draftList.Update(msg)
+	if key == "enter" {
+		item, ok := m.draftList.SelectedItem().(choice)
+		if !ok {
+			return m, cmd
+		}
+		if err := m.switchDraft(item.id); err != nil {
+			m.status = err.Error()
+			return m, nil
+		}
+		m.screen = screenReview
+		m.status = "reopened draft " + draftLabel(item.id)
+	}
+	return m, cmd
+}
+
+func (m *model) updateDraftName(key string) (tea.Model, tea.Cmd) {
+	switch key {
+	case "enter":
+		name := strings.TrimSpace(m.draftNameBuf)
+		if err := m.switchDraft(name); err != nil {
+			m.status = err.Error()
+			return m, nil
+		}
+		m.screen = screenReview
+		m.status = "started draft " + draftLabel(name)
+		return m, nil
+	case "esc":
+		m.screen = screenDraft
+		return m, nil
+	case "space":
+		m.draftNameBuf += " "
+		return m, nil
+	case "backspace":
+		r := []rune(m.draftNameBuf)
+		if len(r) > 0 {
+			m.draftNameBuf = string(r[:len(r)-1])
+		}
+		return m, nil
+	}
+	if text := keyText(key); text != "" {
+		m.draftNameBuf += text
+	}
+	return m, nil
+}
+
+// switchDraft loads a draft into the review without touching the diff.
+func (m *model) switchDraft(name string) error {
+	path, err := review.DraftPath(m.repoRoot, name)
+	if err != nil {
+		return err
+	}
+	saved, err := review.Load(path)
+	if err != nil {
+		return err
+	}
+	m.draftPath = path
+	m.review = saved
+	return nil
+}
+
+func draftLabel(name string) string {
+	if name == "" {
+		return "default"
+	}
+	return name
 }
 
 func (m *model) currentFile() (diffx.FileDiff, bool) {

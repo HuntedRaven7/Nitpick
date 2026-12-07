@@ -32,6 +32,8 @@ const (
 	screenWorktree
 	screenFileAction
 	screenConfirmDiscard
+	screenDraft
+	screenDraftName
 )
 
 type choice struct {
@@ -124,6 +126,10 @@ type model struct {
 	actionList  list.Model
 	pendingPath string
 
+	draftList    list.Model
+	drafts       []review.Draft
+	draftNameBuf string
+
 	status  string
 	loading bool
 	result  sendResultMsg
@@ -187,6 +193,10 @@ func New(root, draftPath string, saved review.Review, dryRun bool, preset gitx.S
 	m.actionList = list.New(actionItems, list.NewDefaultDelegate(), 60, len(actionItems)+2)
 	m.actionList.Title = "File actions"
 	m.actionList.SetShowStatusBar(false)
+
+	m.draftList = list.New(nil, list.NewDefaultDelegate(), 60, 10)
+	m.draftList.Title = "Review drafts"
+	m.draftList.SetShowStatusBar(false)
 
 	m.vp = viewport.New(viewport.WithWidth(60), viewport.WithHeight(20))
 	m.vp.LeftGutterFunc = viewport.NoGutter
@@ -319,7 +329,7 @@ func (m *model) innerHeight() int {
 
 // DefaultDraftPath is the draft location used when --review is not given.
 func DefaultDraftPath(root string) string {
-	return filepath.Join(root, ".nitpick", "review.json")
+	return review.DefaultDraftPath(root)
 }
 
 func (m *model) saveDraft() {

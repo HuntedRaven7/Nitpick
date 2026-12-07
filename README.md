@@ -98,6 +98,12 @@ Use `--dry-run` to build the prompt and preview it without contacting an agent:
 
 Nitpick saves comments to `.nitpick/review.json` as you add and delete them and loads that file on the next run. The `.gitignore` in this repo ignores `.nitpick/`.
 
+Press `D` on the review screen to see saved drafts. Select one and press Enter to
+reopen it, or press `n` and type a name to start a named one. Named drafts are
+saved under `.nitpick/drafts/<name>.json`; typing an existing name reopens that
+draft. The default draft path and `--review` are unchanged, and named drafts move
+with the selected worktree.
+
 ## Git worktrees
 
 Run Nitpick from the main checkout or any linked worktree. When a repository has
