@@ -1,0 +1,22 @@
+name: Quality
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  ladder:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Integration, property, simulation, model and proof tests
+        run: make integration property simulation model proofs
+      - name: PTY end-to-end test
+        run: make e2e-test
+      - name: Fuzz smoke
+        run: make fuzz-smoke

@@ -301,6 +301,67 @@ func TestVimScrollKeys(t *testing.T) {
 	}
 }
 
+func TestResolveAllRequiresConfirmation(t *testing.T) {
+	root := t.TempDir()
+	draftPath := filepath.Join(root, "review.json")
+	saved := review.Review{}
+	saved.Add(review.NewComment("a.txt", 2, "first thread"))
+	saved.Add(review.NewComment("a.txt", 3, "second thread"))
+	m := New(root, draftPath, saved, true, gitx.WorkingTree, "")
+	m = send(m, diffLoadedMsg{diff: diffx.Parse(uiSampleDiff)})
+
+	// V asks first; declining leaves every thread open.
+	m = press(m, 'V')
+	if m.screen != screenConfirmResolveAll {
+		t.Fatalf("screen = %v, want resolve-all confirmation", m.screen)
+	}
+	m = press(m, 'n')
+	if m.screen != screenReview {
+		t.Fatalf("screen = %v, want review after cancel", m.screen)
+	}
+	if got := len(review.Unresolved(m.review)); got != 2 {
+		t.Fatalf("unresolved after cancel = %d, want 2", got)
+	}
+
+	// Confirming resolves everything, keeps the threads visible, and persists.
+	m = press(m, 'V')
+	m = press(m, 'y')
+	if m.screen != screenReview {
+		t.Fatalf("screen = %v, want review after confirm", m.screen)
+	}
+	if got := len(review.Unresolved(m.review)); got != 0 {
+		t.Fatalf("unresolved after confirm = %d, want 0", got)
+	}
+	if view := ansi.Strip(m.commentsView()); !strings.Contains(view, "✓ resolved") ||
+		!strings.Contains(view, "first thread") || !strings.Contains(view, "second thread") {
+		t.Errorf("resolved threads not visible: %q", view)
+	}
+	loaded, err := review.Load(draftPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(review.Unresolved(loaded)); got != 0 {
+		t.Fatalf("saved draft has %d unresolved threads, want 0", got)
+	}
+
+	// The same formatting beginSend uses leaves resolved threads out.
+	prompt := review.Format(m.review, m.diff, m.repoName)
+	for _, body := range []string{"first thread", "second thread"} {
+		if strings.Contains(prompt, body) {
+			t.Errorf("resolved thread %q delivered to agent:\n%s", body, prompt)
+		}
+	}
+}
+
+func TestResolveAllWithNoThreadsDoesNotConfirm(t *testing.T) {
+	m := New(t.TempDir(), filepath.Join(t.TempDir(), "review.json"), review.Review{}, true, gitx.WorkingTree, "")
+	m = send(m, diffLoadedMsg{diff: diffx.Parse(uiSampleDiff)})
+	m = press(m, 'V')
+	if m.screen != screenReview {
+		t.Fatalf("screen = %v, want review with no threads", m.screen)
+	}
+}
+
 func TestReplyAndResolveFlow(t *testing.T) {
 	root := t.TempDir()
 	m := New(root, filepath.Join(root, "review.json"), review.Review{}, true, gitx.WorkingTree, "")

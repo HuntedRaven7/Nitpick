@@ -48,8 +48,11 @@ The review screen has three panes: files on the left, the diff in the middle, an
 | `s` | Send comments to an agent session |
 | `P` | Publish unresolved threads to the PR (PR source only) |
 | `enter` | Open the full file for the selected file; submit a comment |
-| `esc` | Leave file view or cancel a comment |
+| `ctrl+t` | Insert a saved comment template (in the editor) |
+| `esc` | Leave file view, close the template picker, or cancel a comment |
 | `q` | Quit |
+
+Comments can reuse built-in snippets with `ctrl+t`: `j`/`k` choose a template, `enter` inserts it at the cursor, and `esc` returns to typing. Templates live in `internal/review`; drafts keep the same JSON format.
 
 Comments attach to a line that exists in the new version of a file in the diff view. Deleted lines cannot take a comment there.
 

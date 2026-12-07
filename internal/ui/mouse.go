@@ -71,11 +71,12 @@ func (m *model) clickFile(row int) {
 		}
 		row--
 	}
+	files := m.visibleFiles()
 	idx := m.fileOffset + row
-	if idx < 0 || idx >= len(m.diff.Files) {
+	if idx < 0 || idx >= len(files) {
 		return
 	}
-	m.changeFile(idx - m.fileIdx)
+	m.changeFile(idx - filePosition(files, m.fileIdx))
 }
 
 // clickDiffLine selects the line drawn at row in the viewport. moveLine is the
@@ -99,6 +100,9 @@ func (m *model) clickDiffLine(row int) {
 // clickComment jumps to the line of the comment drawn at row. It uses the same
 // blocks the view renders, including their reply and wrapped-body rows.
 func (m *model) clickComment(row int) {
+	// The pane is rendered with commentOffset lines skipped, so map the
+	// visible row back to its line in the unscrolled comments view.
+	row += m.commentOffset
 	start := 2
 	for _, block := range m.commentBlocks() {
 		height := 0
@@ -117,11 +121,17 @@ func (m *model) clickComment(row int) {
 // update functions. changeFile resets the diff-line selection, so the line
 // move comes second.
 func (m *model) jumpToComment(c review.Comment) {
-	for i, f := range m.diff.Files {
-		if f.Path == c.File {
-			m.changeFile(i - m.fileIdx)
+	files := m.visibleFiles()
+	found := false
+	for pos, i := range files {
+		if m.diff.Files[i].Path == c.File {
+			m.changeFile(pos - filePosition(files, m.fileIdx))
+			found = true
 			break
 		}
+	}
+	if !found {
+		return
 	}
 	if m.fileView {
 		m.moveLine(c.Line - 1 - m.fileLineIdx)
