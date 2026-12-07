@@ -107,13 +107,15 @@ type model struct {
 	fileLines   []string
 	fileLineIdx int
 
-	editor      textarea.Model
-	editing     bool
-	editFile    string
-	editLine    int
-	editContent string
-	editID      string
-	replyID     string
+	editor       textarea.Model
+	editing      bool
+	templateOpen bool
+	templateIdx  int
+	editFile     string
+	editLine     int
+	editContent  string
+	editID       string
+	replyID      string
 
 	chosen        agent.Harness
 	sessionList   list.Model

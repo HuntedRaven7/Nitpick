@@ -110,12 +110,34 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		if m.editing {
+			if m.templateOpen {
+				templates := review.Templates()
+				switch key {
+				case "j", "down":
+					m.templateIdx = min(m.templateIdx+1, len(templates)-1)
+				case "k", "up":
+					m.templateIdx = max(m.templateIdx-1, 0)
+				case "enter":
+					if m.templateIdx >= 0 && m.templateIdx < len(templates) {
+						m.editor.InsertString(templates[m.templateIdx].Body)
+					}
+					m.templateOpen = false
+				case "esc":
+					m.templateOpen = false
+				}
+				return m, nil
+			}
 			switch key {
+			case "ctrl+t":
+				m.templateOpen = true
+				m.templateIdx = 0
+				return m, nil
 			case "enter", "ctrl+s":
 				m.submitEditor()
 				return m, nil
 			case "esc":
 				m.editing = false
+				m.templateOpen = false
 				m.editor.Blur()
 				m.status = "comment cancelled"
 				return m, nil
@@ -674,6 +696,8 @@ func (m *model) openEditor(newComment bool) tea.Cmd {
 		m.editor.SetValue("")
 	}
 	m.editing = true
+	m.templateOpen = false
+	m.templateIdx = 0
 	m.editor.Focus()
 	return nil
 }
@@ -695,6 +719,7 @@ func (m *model) submitEditor() {
 	m.replyID = ""
 	body := strings.TrimSpace(m.editor.Value())
 	m.editing = false
+	m.templateOpen = false
 	m.editor.Blur()
 	if body == "" {
 		m.status = "empty comment discarded"
