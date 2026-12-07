@@ -101,3 +101,32 @@ func TestApplyEnvDoesNotOverride(t *testing.T) {
 		t.Error("env value was overwritten by config")
 	}
 }
+
+func TestIconsConfigAppliesToEnv(t *testing.T) {
+	t.Setenv("NITPICK_ICONS", "")
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, []byte("icons = \"ascii\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Icons != "ascii" {
+		t.Fatalf("icons = %q, want ascii", c.Icons)
+	}
+	c.Apply()
+	if got := os.Getenv("NITPICK_ICONS"); got != "ascii" {
+		t.Errorf("NITPICK_ICONS = %q, want ascii", got)
+	}
+}
+
+func TestLoadRejectsUnknownIconSet(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "bad.toml")
+	if err := os.WriteFile(path, []byte("icons = \"magic\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err == nil {
+		t.Fatal("expected an error for an unknown icon set")
+	}
+}

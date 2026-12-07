@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -45,7 +46,7 @@ func (h pluginHarness) ID() string { return h.Plugin.ID }
 func (h pluginHarness) Name() string { return h.Plugin.Name }
 
 func (h pluginHarness) Icon() string {
-	if h.Plugin.Icon != "" {
+	if h.Plugin.Icon != "" && os.Getenv(iconSetEnv) != "ascii" {
 		return h.Plugin.Icon
 	}
 	return icon(h.ID(), pluginFallbackIcon)
