@@ -32,7 +32,7 @@ func TestExportKeyWritesFilesAndLeavesDraftUnchanged(t *testing.T) {
 	m.width, m.height = 100, 30
 	m.resize()
 
-	m, cmd := pressWithCmd(m, 'E')
+	m, cmd := pressWithCmd(m, 'X')
 	if cmd != nil {
 		t.Fatalf("E returned a command; expected a synchronous export")
 	}
@@ -84,7 +84,7 @@ func TestExportKeyWithNoUnresolvedComments(t *testing.T) {
 	m := New(root, filepath.Join(root, "review.json"), r, false, gitx.WorkingTree, "")
 	m = send(m, diffLoadedMsg{diff: diffx.Parse(uiSampleDiff)})
 
-	m, cmd := pressWithCmd(m, 'E')
+	m, cmd := pressWithCmd(m, 'X')
 	if cmd != nil || m.status != "no unresolved comments to export" {
 		t.Fatalf("status = %q, cmd = %v", m.status, cmd)
 	}

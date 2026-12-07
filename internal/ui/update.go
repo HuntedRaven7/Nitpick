@@ -72,6 +72,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, loadWatchDiffCmd(m.repoRoot, m.source, m.refBuf, msg.seq)
 
+	case editorFinishedMsg:
+		if msg.err != nil {
+			m.status = fmt.Sprintf("editor failed: %v", msg.err)
+		}
+		return m, nil
+
 	case fileActionDoneMsg:
 		m.loading = false
 		m.screen = screenReview
@@ -378,7 +384,7 @@ func keyText(key string) string {
 // until a file filter is active, the way j/k/q do in the session picker.
 func reviewCommandKey(text string) bool {
 	switch text {
-	case "j", "k", "J", "K", "g", "G", "n", "p", "c", "e", "r", "v", "V", "d", "a", "s", "t", "N", "D", "w", "P", "E":
+	case "j", "k", "J", "K", "g", "G", "n", "p", "c", "e", "r", "v", "V", "d", "a", "s", "t", "N", "D", "w", "P", "E", "X":
 		return true
 	}
 	return false
@@ -490,6 +496,9 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 	case "e":
 		cmd := m.openEditor(false)
 		return m, cmd
+	case "E", "shift+e":
+		cmd := m.openExternalEditor()
+		return m, cmd
 	case "r":
 		cmd := m.openReplyEditor()
 		return m, cmd
@@ -512,7 +521,7 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 		return m, m.beginSend()
 	case "P", "shift+p":
 		return m, m.beginPublish()
-	case "E", "shift+e":
+	case "X", "shift+x":
 		return m, m.beginExport()
 	}
 	var cmd tea.Cmd

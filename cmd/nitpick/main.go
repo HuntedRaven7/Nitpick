@@ -108,6 +108,7 @@ func main() {
 		templates = append(templates, review.Template{Label: t.Label, Body: t.Body})
 	}
 	m.SetTemplates(templates)
+	m.SetEditor(cfg.Editor)
 
 	p := tea.NewProgram(m)
 	if _, err := p.Run(); err != nil {

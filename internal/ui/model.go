@@ -161,14 +161,14 @@ type model struct {
 	editFile         string
 	editLine         int
 	editContent      string
+	externalEditor   string
 	editID           string
 	replyID          string
-
-	chosen        agent.Harness
-	sessionList   list.Model
-	sessions      []agent.Session
-	sessionIDBuf  string
-	sessionFilter string
+	chosen           agent.Harness
+	sessionList      list.Model
+	sessions         []agent.Session
+	sessionIDBuf     string
+	sessionFilter    string
 
 	actionList   list.Model
 	draftList    list.Model

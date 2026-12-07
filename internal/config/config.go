@@ -36,7 +36,7 @@ type Config struct {
 	Defaults  Defaults                `toml:"defaults"`
 	Templates []Template              `toml:"templates"`
 	Agents    map[string]AgentOptions `toml:"agents"`
-
+	Editor    string                  `toml:"editor"` // name or absolute path; falls back to $EDITOR, then vi
 	// RememberLastUsed preselects the session chosen in the previous run.
 	RememberLastUsed bool `toml:"remember_last_used"`
 	// Favorites promotes sessions to the top of the picker. Each entry is
