@@ -10,7 +10,10 @@ import (
 // ExportPaths returns the deterministic locations of the review export files.
 // They live beside the draft, which the repository already ignores.
 func ExportPaths(root string) (markdown, patch string) {
-	dir := filepath.Join(root, ".nitpick")
+	return exportPaths(filepath.Join(root, ".nitpick"))
+}
+
+func exportPaths(dir string) (markdown, patch string) {
 	return filepath.Join(dir, "export.md"), filepath.Join(dir, "export.patch")
 }
 
@@ -18,8 +21,15 @@ func ExportPaths(root string) (markdown, patch string) {
 // files. Resolved threads are excluded, and neither the review nor its draft
 // is modified.
 func Export(root string, r Review) (markdown, patch string, err error) {
-	markdown, patch = ExportPaths(root)
-	if err := os.MkdirAll(filepath.Dir(markdown), 0o755); err != nil {
+	return ExportTo(filepath.Join(root, ".nitpick"), r)
+}
+
+// ExportTo writes the same export files into an explicit directory. It backs
+// both the in-TUI export and nitpick --export.
+func ExportTo(dir string, r Review) (markdown, patch string, err error) {
+	markdown = filepath.Join(dir, "export.md")
+	patch = filepath.Join(dir, "export.patch")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", "", err
 	}
 	if err := os.WriteFile(markdown, []byte(ExportMarkdown(r)), 0o644); err != nil {

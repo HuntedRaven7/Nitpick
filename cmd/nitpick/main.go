@@ -2,8 +2,10 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 
 	tea "charm.land/bubbletea/v2"
@@ -16,16 +18,27 @@ import (
 )
 
 func main() {
-	sourceFlag := flag.String("source", "", "diff source: working-tree, staged, ref, or pr")
-	refFlag := flag.String("ref", "", "ref to compare with HEAD when --source=ref")
-	prFlag := flag.String("pr", "", "GitHub PR number or URL to review (implies --source=pr)")
-	reviewFlag := flag.String("review", "", "path to the saved review draft")
-	configFlag := flag.String("config", config.DefaultPath(), "path to the TOML config file")
-	dryRun := flag.Bool("dry-run", false, "build the prompt but do not send it to an agent")
-	addPlugin := flag.String("add-plugin", "", "install an agent plugin from a local git repository")
-	listPlugins := flag.Bool("list-plugins", false, "list installed agent plugins")
-	removePlugin := flag.String("remove-plugin", "", "remove an installed agent plugin by ID")
-	flag.Parse()
+	fs := flag.NewFlagSet("nitpick", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	fs.Usage = func() { writeHelp(os.Stdout) }
+	flags := registerFlags(fs)
+
+	sourceFlag, refFlag, prFlag := flags.source, flags.ref, flags.pr
+	reviewFlag, configFlag := flags.review, flags.config
+	dryRun, addPlugin := flags.dryRun, flags.addPlugin
+	listPlugins, removePlugin := flags.listPlugins, flags.removePlugin
+	exportFlag, versionFlag := flags.export, flags.version
+
+	if err := fs.Parse(os.Args[1:]); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return
+		}
+		os.Exit(2)
+	}
+	if *versionFlag {
+		fmt.Println(versionLine())
+		return
+	}
 
 	pluginActions := 0
 	if *addPlugin != "" {
@@ -38,11 +51,48 @@ func main() {
 		pluginActions++
 	}
 	if pluginActions > 0 {
-		if pluginActions > 1 {
-			fail(fmt.Errorf("--add-plugin, --list-plugins and --remove-plugin are mutually exclusive"))
-		}
 		pluginCommand(*addPlugin, *listPlugins, *removePlugin)
 		return
+	}
+
+	if args := fs.Args(); len(args) > 0 {
+		switch args[0] {
+		case "doctor":
+			path, err := subcommandConfig("doctor", args[1:], *configFlag)
+			if err != nil {
+				if errors.Is(err, flag.ErrHelp) {
+					return
+				}
+				fail(err)
+			}
+			runDoctor(path, os.Stdout)
+			return
+		case "config":
+			if len(args) < 2 || args[1] != "check" {
+				fail(fmt.Errorf("usage: nitpick config check [--config <path>]"))
+			}
+			path, err := subcommandConfig("config check", args[2:], *configFlag)
+			if err != nil {
+				if errors.Is(err, flag.ErrHelp) {
+					return
+				}
+				fail(err)
+			}
+			if err := runConfigCheck(path, fs, os.Stdout); err != nil {
+				fail(err)
+			}
+			return
+		case "completion":
+			if len(args) != 2 {
+				fail(fmt.Errorf("usage: nitpick completion bash|zsh|fish"))
+			}
+			if err := runCompletion(args[1], fs, os.Stdout); err != nil {
+				fail(err)
+			}
+			return
+		default:
+			fail(fmt.Errorf("unknown command %q (see --help)", args[0]))
+		}
 	}
 
 	cwd, err := os.Getwd()
@@ -88,6 +138,15 @@ func main() {
 		fail(err)
 	}
 
+	if *exportFlag != "" {
+		markdown, patch, err := review.ExportTo(*exportFlag, saved)
+		if err != nil {
+			fail(err)
+		}
+		fmt.Printf("exported %s\n%s\n", markdown, patch)
+		return
+	}
+
 	selector := *refFlag
 	if selector == "" && source == gitx.Ref {
 		selector = cfg.Defaults.Ref
@@ -121,6 +180,26 @@ func main() {
 	if _, err := p.Run(); err != nil {
 		fail(err)
 	}
+}
+
+// subcommandConfig parses flags that follow a subcommand. The main flag set
+// stops at the first positional argument, so `nitpick --config x doctor` and
+// `nitpick doctor --config x` both work.
+func subcommandConfig(name string, args []string, fallback string) (string, error) {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	path := fs.String("config", fallback, "path to the TOML config file")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			writeHelp(os.Stdout)
+			return "", flag.ErrHelp
+		}
+		return "", err
+	}
+	if rest := fs.Args(); len(rest) > 0 {
+		return "", fmt.Errorf("%s: unexpected argument %q", name, rest[0])
+	}
+	return *path, nil
 }
 
 // pluginCommand handles plugin management before repo-root resolution, so
