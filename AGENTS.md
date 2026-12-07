@@ -76,9 +76,10 @@ Use the style of `HuntedRaven7/Mjolnir`:
 - PR titles match the commit subject. PR bodies start with `Closes #N` or
   `Fixes #N`, then `## Why`, `## What changed`, and `## Verification`.
 
-`main` is protected: changes arrive by PR, the `check` CI job must pass, and
-branches must be up to date. Force pushes and branch deletion are blocked. Never
-rewrite pushed history or bypass the protection.
+`main` is protected: changes arrive by PR, the `format`, `vet`, `test`, `race`,
+and `e2e` checks must pass, and branches must be up to date. Force pushes and
+branch deletion are blocked. Never rewrite pushed history or bypass the
+protection.
 
 ## Scope
 
