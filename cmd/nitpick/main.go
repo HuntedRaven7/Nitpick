@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/HuntedRaven7/nitpick/internal/config"
 	"github.com/HuntedRaven7/nitpick/internal/gitx"
 	"github.com/HuntedRaven7/nitpick/internal/review"
 	"github.com/HuntedRaven7/nitpick/internal/ui"
@@ -18,6 +19,7 @@ func main() {
 	refFlag := flag.String("ref", "", "ref to compare with HEAD when --source=ref")
 	prFlag := flag.String("pr", "", "GitHub PR number or URL to review (implies --source=pr)")
 	reviewFlag := flag.String("review", "", "path to the saved review draft")
+	configFlag := flag.String("config", config.DefaultPath(), "path to the TOML config file")
 	dryRun := flag.Bool("dry-run", false, "build the prompt but do not send it to an agent")
 	flag.Parse()
 
@@ -30,8 +32,18 @@ func main() {
 		fail(err)
 	}
 
+	cfg, err := config.Load(*configFlag)
+	if err != nil {
+		fail(err)
+	}
+	cfg.Apply()
+
+	sourceFlagValue := *sourceFlag
+	if sourceFlagValue == "" {
+		sourceFlagValue = cfg.Defaults.Source
+	}
 	var source gitx.Source
-	switch *sourceFlag {
+	switch sourceFlagValue {
 	case "":
 	case "working-tree":
 		source = gitx.WorkingTree
@@ -42,7 +54,7 @@ func main() {
 	case "pr":
 		source = gitx.PR
 	default:
-		fail(fmt.Errorf("unknown --source %q (want working-tree, staged, ref, or pr)", *sourceFlag))
+		fail(fmt.Errorf("unknown --source %q (want working-tree, staged, ref, or pr)", sourceFlagValue))
 	}
 
 	draftPath := *reviewFlag
@@ -55,6 +67,9 @@ func main() {
 	}
 
 	selector := *refFlag
+	if selector == "" && source == gitx.Ref {
+		selector = cfg.Defaults.Ref
+	}
 	if *prFlag != "" {
 		if source != "" && source != gitx.PR {
 			fail(fmt.Errorf("--pr cannot be combined with --source=%s", source))
@@ -63,6 +78,13 @@ func main() {
 	}
 
 	m := ui.New(root, draftPath, saved, *dryRun, source, selector)
+	m.SetDefaultAgent(cfg.Defaults.Agent)
+	var templates []review.Template
+	for _, t := range cfg.Templates {
+		templates = append(templates, review.Template{Label: t.Label, Body: t.Body})
+	}
+	m.SetTemplates(templates)
+
 	p := tea.NewProgram(m)
 	if _, err := p.Run(); err != nil {
 		fail(err)

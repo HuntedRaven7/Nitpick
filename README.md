@@ -161,6 +161,33 @@ Gemini sessions live under `$GEMINI_CLI_HOME/tmp` when that variable is set, oth
 
 Amp resumes local threads through `amp threads continue <id> -x`; threads that exist only on ampcode.com cannot be listed. Kilo's CLI is an OpenCode fork, so its session listing and `kilo run --session` flags follow OpenCode's shape. Roo reads the `history_item.json` metadata that the CLI writes beside each task. Windsurf Cascade trajectories are encrypted, so their workspace cannot be read locally: Nitpick attributes each local Cascade conversation to the repository being reviewed. Windsurf and Devin Desktop share a CLI; Nitpick detects `windsurf` first and falls back to `devin`. These CLI shapes are documented in each tool's docs but were not exercised against installed binaries here; adjust the flags with the project's issue tracker if a release changes them.
 
+## Configuration
+
+Nitpick reads `$XDG_CONFIG_HOME/nitpick/config.toml` (or `~/.config/nitpick/config.toml`).
+Use `--config <path>` to point at another file. A missing file is fine; a
+malformed one is an error.
+
+```toml
+[defaults]
+source = "working-tree"   # working-tree, staged, ref, or pr
+ref = "main"              # used when source is "ref"
+agent = "claude"          # preselect this agent's sessions
+
+[[templates]]
+label = "ask why"
+body = "Why is this needed? Please explain the reasoning here."
+
+[agents.claude]
+icon = "C"
+session_dir = "/home/me/.claude/projects"
+permission_mode = "acceptEdits"
+```
+
+Command-line flags and `NITPICK_*` environment variables take precedence over
+the file. `[agents.<id>]` keys are the agent IDs shown in the session picker;
+`session_dir` maps to that agent's existing path override, and unknown keys
+are ignored.
+
 ## Releases
 
 Stable releases are built when a version tag is pushed:
