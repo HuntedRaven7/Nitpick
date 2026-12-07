@@ -100,6 +100,9 @@ func (m *model) clickDiffLine(row int) {
 // clickComment jumps to the line of the comment drawn at row. It uses the same
 // blocks the view renders, including their reply and wrapped-body rows.
 func (m *model) clickComment(row int) {
+	// The pane is rendered with commentOffset lines skipped, so map the
+	// visible row back to its line in the unscrolled comments view.
+	row += m.commentOffset
 	start := 2
 	for _, block := range m.commentBlocks() {
 		height := 0
