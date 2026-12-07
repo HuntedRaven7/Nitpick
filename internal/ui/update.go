@@ -125,6 +125,15 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 
+		if m.showHelp {
+			m.showHelp = false
+			return m, nil
+		}
+		if key == "?" || msg.Text == "?" {
+			m.showHelp = true
+			return m, nil
+		}
+
 		if key == "ctrl+c" {
 			return m, tea.Quit
 		}
