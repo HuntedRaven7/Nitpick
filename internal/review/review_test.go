@@ -161,6 +161,25 @@ func TestFormatIncludesSnippetAndComment(t *testing.T) {
 	}
 }
 
+func TestLegacyDraftLoadsWithoutTemplateData(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "review.json")
+	legacy := `{"comments":[{"id":"abc","file":"main.go","line":2,"body":"why?","created":"2026-01-01T00:00:00Z"}]}`
+	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Comments) != 1 {
+		t.Fatalf("comments = %+v", r.Comments)
+	}
+	c := r.Comments[0]
+	if c.ID != "abc" || c.File != "main.go" || c.Line != 2 || c.Body != "why?" {
+		t.Errorf("legacy comment = %+v", c)
+	}
+}
+
 func TestSaveWritesNoTempFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "review.json")

@@ -141,7 +141,13 @@ func (m model) footerHints() string {
 	case screenWorktree:
 		hints = "j/k worktrees · enter review selected · q quit"
 	case screenReview:
-		if m.fileView {
+		if m.editing {
+			if m.templateOpen {
+				hints = "j/k choose template · enter insert · esc back to editor"
+			} else {
+				hints = "type comment · ctrl+t templates · ctrl+s submit · esc cancel"
+			}
+		} else if m.fileView {
 			hints = "j/k file lines · J/K or wheel scroll comments · enter open file · esc back to diff · n/p files · type / + path to filter · esc clear · N next unresolved · c comment · r reply · v resolve · V resolve all · e edit · d delete · a actions · D drafts · s send · q quit"
 		} else {
 			hints = "j/k diff lines · w word diff · J/K or wheel scroll comments · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · type / + path to filter · esc clear · N next unresolved · c comment · r reply · v resolve · V resolve all · e edit · d delete · a actions · D drafts · s send · q quit"
@@ -466,10 +472,25 @@ func (m model) helpOverlay() string {
 }
 
 func (m model) editorOverlay() string {
-	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left,
+	lines := []string{
 		titleStyle.Render(fmt.Sprintf("Comment on %s:%d", m.editFile, m.editLine)),
 		m.editor.View(),
-		dimStyle.Render("enter submit · esc cancel")))
+	}
+	if m.templateOpen {
+		templates := review.Templates()
+		lines = append(lines, dimStyle.Render("j/k choose · enter insert · esc back"))
+		for i, tmpl := range templates {
+			label := truncate(fmt.Sprintf("%2d  %s — %s", i+1, tmpl.Label, tmpl.Body), max(8, m.width-6))
+			if i == m.templateIdx {
+				label = selectedStyle.Render(label)
+			} else {
+				label = commentStyle.Render(label)
+			}
+			lines = append(lines, label)
+		}
+	}
+	lines = append(lines, dimStyle.Render("enter submit · esc cancel"))
+	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left, lines...))
 	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
 }
 
