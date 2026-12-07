@@ -69,7 +69,7 @@ type model struct {
 	height int
 
 	sourceList list.Model
-	refBuf     string
+	selector   string
 	source     gitx.Source
 	diff       diffx.Diff
 	loadErr    error
@@ -104,7 +104,8 @@ type model struct {
 }
 
 // New builds the root model. A pre-set source skips the startup picker.
-func New(root, draftPath string, saved review.Review, dryRun bool, preset gitx.Source, ref string) *model {
+// selector is the ref to compare, or the PR number or URL for a PR source.
+func New(root, draftPath string, saved review.Review, dryRun bool, preset gitx.Source, selector string) *model {
 	m := &model{
 		repoRoot:  root,
 		draftPath: draftPath,
@@ -112,7 +113,7 @@ func New(root, draftPath string, saved review.Review, dryRun bool, preset gitx.S
 		dryRun:    dryRun,
 		source:    preset,
 		review:    saved,
-		refBuf:    ref,
+		selector:  selector,
 	}
 
 	sourceItems := make([]list.Item, 0, len(gitx.Sources))
@@ -125,6 +126,8 @@ func New(root, draftPath string, saved review.Review, dryRun bool, preset gitx.S
 			desc = "Only what is staged in the index"
 		case gitx.Ref:
 			desc = "Type a ref such as main or develop"
+		case gitx.PR:
+			desc = "Type a PR number or URL, or leave blank for the current branch"
 		}
 		sourceItems = append(sourceItems, choice{title: fmt.Sprintf("%d. %s", i+1, s.Label()), desc: desc, id: string(s)})
 	}
@@ -176,14 +179,14 @@ func New(root, draftPath string, saved review.Review, dryRun bool, preset gitx.S
 // Init kicks off the diff load when the source was supplied on the command line.
 func (m *model) Init() tea.Cmd {
 	if m.source != "" {
-		return loadDiffCmd(m.repoRoot, m.source, m.refBuf)
+		return loadDiffCmd(m.repoRoot, m.source, m.selector)
 	}
 	return nil
 }
 
-func loadDiffCmd(root string, source gitx.Source, ref string) tea.Cmd {
+func loadDiffCmd(root string, source gitx.Source, selector string) tea.Cmd {
 	return func() tea.Msg {
-		raw, err := gitx.Diff(root, source, ref)
+		raw, err := gitx.Diff(root, source, selector)
 		if err != nil {
 			return diffLoadedMsg{err: err}
 		}

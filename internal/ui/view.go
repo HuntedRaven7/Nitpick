@@ -95,7 +95,12 @@ func (m model) sourceLabel() string {
 	case gitx.Staged:
 		return "staged vs HEAD"
 	case gitx.Ref:
-		return m.refBuf + " vs HEAD"
+		return m.selector + " vs HEAD"
+	case gitx.PR:
+		if strings.TrimSpace(m.selector) == "" {
+			return "current branch PR"
+		}
+		return "PR " + m.selector
 	default:
 		return "choose a source"
 	}
@@ -111,7 +116,11 @@ func (m model) footerView() string {
 			hints = "j/k diff lines · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · c comment · e edit · d delete · s send · q quit"
 		}
 	case screenRef:
-		hints = "type a ref · enter confirm · esc back"
+		if m.source == gitx.PR {
+			hints = "type a PR number or URL · enter confirm · esc back"
+		} else {
+			hints = "type a ref · enter confirm · esc back"
+		}
 	case screenHarness:
 		hints = "j/k move · enter select · esc back · q quit"
 	case screenSession:
@@ -140,12 +149,16 @@ func (m model) pickerView(content string) string {
 }
 
 func (m model) refView() string {
+	title, hint := "Ref to compare against HEAD", "Usually main or develop."
+	if m.source == gitx.PR {
+		title, hint = "GitHub PR to review", "A number or URL; blank uses the current branch."
+	}
 	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left,
-		titleStyle.Render("Ref to compare against HEAD"),
+		titleStyle.Render(title),
 		"",
-		accentStyle.Render(m.refBuf)+dimStyle.Render("▍"),
+		accentStyle.Render(m.selector)+dimStyle.Render("▍"),
 		"",
-		dimStyle.Render("Usually main or develop.")))
+		dimStyle.Render(hint)))
 	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
 }
 

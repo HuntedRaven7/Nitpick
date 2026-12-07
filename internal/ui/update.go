@@ -138,14 +138,19 @@ func (m *model) updateSource(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 			return m, cmd
 		}
 		m.source = gitx.Source(item.id)
-		if m.source == gitx.Ref {
+		if m.source == gitx.Ref || m.source == gitx.PR {
+			m.selector = ""
 			m.screen = screenRef
-			m.status = "Type a ref, then Enter. Blank means main."
+			if m.source == gitx.PR {
+				m.status = "Type a PR number or URL, then Enter. Blank uses the current branch."
+			} else {
+				m.status = "Type a ref, then Enter. Blank means main."
+			}
 			return m, nil
 		}
 		m.status = "loading diff…"
 		m.loading = true
-		return m, loadDiffCmd(m.repoRoot, m.source, m.refBuf)
+		return m, loadDiffCmd(m.repoRoot, m.source, m.selector)
 	}
 	return m, cmd
 }
@@ -153,30 +158,30 @@ func (m *model) updateSource(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 func (m *model) updateRef(key string) (tea.Model, tea.Cmd) {
 	switch key {
 	case "enter":
-		if strings.TrimSpace(m.refBuf) == "" {
-			m.refBuf = "main"
+		if m.source == gitx.Ref && strings.TrimSpace(m.selector) == "" {
+			m.selector = "main"
 		}
 		m.status = "loading diff…"
 		m.loading = true
-		return m, loadDiffCmd(m.repoRoot, gitx.Ref, m.refBuf)
+		return m, loadDiffCmd(m.repoRoot, m.source, m.selector)
 	case "esc":
 		m.screen = screenSource
 		return m, nil
 	case "backspace":
-		r := []rune(m.refBuf)
+		r := []rune(m.selector)
 		if len(r) > 0 {
-			m.refBuf = string(r[:len(r)-1])
+			m.selector = string(r[:len(r)-1])
 		}
 		return m, nil
 	}
 	if text := keyText(key); text != "" {
-		m.refBuf += text
+		m.selector += text
 	}
 	return m, nil
 }
 
 // keyText extracts a printable character from a key press without letting
-// special keys leak into the ref buffer.
+// special keys leak into the selector buffer.
 func keyText(key string) string {
 	if len(key) == 1 && key[0] >= ' ' && key[0] <= '~' {
 		return key
