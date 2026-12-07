@@ -41,6 +41,7 @@ The review screen has three panes: files on the left, the diff in the middle, an
 | `ctrl+f` / `ctrl+b` | Move a full screen down or up |
 | `g` / `G` | Jump to the first or last diff line |
 | `n` / `p` | Next or previous file |
+| `N` | Jump to the next unresolved thread (wraps around) |
 | `c` | Add a comment on the current line |
 | `e` | Edit the comment on the current line |
 | `d` | Delete the comment on the current line |
