@@ -36,6 +36,12 @@ type Config struct {
 	Defaults  Defaults                `toml:"defaults"`
 	Templates []Template              `toml:"templates"`
 	Agents    map[string]AgentOptions `toml:"agents"`
+
+	// RememberLastUsed preselects the session chosen in the previous run.
+	RememberLastUsed bool `toml:"remember_last_used"`
+	// Favorites promotes sessions to the top of the picker. Each entry is
+	// "<agent-id>/<session-id>", for example "claude/4f2a1b9c".
+	Favorites []string `toml:"favorites"`
 }
 
 // DefaultPath returns the platform config location, or empty if it cannot be

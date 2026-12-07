@@ -1,11 +1,59 @@
 package ui
 
-import "github.com/HuntedRaven7/nitpick/internal/review"
+import (
+	"strings"
+
+	"github.com/HuntedRaven7/nitpick/internal/review"
+)
 
 // SetDefaultAgent preselects the first session row belonging to id. The
 // setting has no effect when that agent has no row in the picker.
 func (m *model) SetDefaultAgent(id string) {
 	m.defaultAgent = id
+}
+
+// SetRememberLastUsed opts into preselecting the session chosen in the
+// previous run. The stored choice is local to this repository and is only
+// read when the opt-in is on, so the default flow is unchanged.
+func (m *model) SetRememberLastUsed(enabled bool) {
+	m.rememberLastUsed = enabled
+	if enabled {
+		m.lastUsed, _ = review.LoadLastUsed(m.repoRoot)
+	}
+}
+
+// SetFavorites promotes the listed sessions to the top of the picker. Entries
+// use "<agent-id>/<session-id>"; unknown entries never match a row.
+func (m *model) SetFavorites(favorites []string) {
+	m.favorites = append([]string(nil), favorites...)
+}
+
+// rememberSession records the selection for the next run, best effort: a
+// failed local write must not block delivery.
+func (m *model) rememberSession(agentID, sessionID string) {
+	if !m.rememberLastUsed || sessionID == "" {
+		return
+	}
+	m.lastUsed = review.LastUsed{AgentID: agentID, SessionID: sessionID}
+	_ = review.SaveLastUsed(m.repoRoot, agentID, sessionID)
+}
+
+// favoriteRank returns the configured position of a session, or -1 when it is
+// not a favorite. Session IDs are qualified by agent so two harnesses can use
+// the same ID without colliding.
+func favoriteRank(c choice, favorites []string) int {
+	key := c.agentID + "/" + c.id
+	for i, fav := range favorites {
+		if strings.TrimSpace(fav) == key {
+			return i
+		}
+	}
+	return -1
+}
+
+func (m *model) isLastUsed(c choice) bool {
+	return m.rememberLastUsed && c.id != "" &&
+		m.lastUsed.AgentID == c.agentID && m.lastUsed.SessionID == c.id
 }
 
 // SetTemplates replaces the built-in comment snippets. An empty list keeps
