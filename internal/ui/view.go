@@ -138,9 +138,9 @@ func (m model) footerHints() string {
 		hints = "j/k worktrees · enter review selected · q quit"
 	case screenReview:
 		if m.fileView {
-			hints = "j/k file lines · enter open file · esc back to diff · n/p files · N next unresolved · c comment · r reply · v resolve · e edit · d delete · a actions · D drafts · s send · q quit"
+			hints = "j/k file lines · J/K or wheel scroll comments · enter open file · esc back to diff · n/p files · N next unresolved · c comment · r reply · v resolve · e edit · d delete · a actions · D drafts · s send · q quit"
 		} else {
-			hints = "j/k diff lines · w word diff · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · N next unresolved · c comment · r reply · v resolve · e edit · d delete · a actions · D drafts · s send · q quit"
+			hints = "j/k diff lines · w word diff · J/K or wheel scroll comments · enter open file · ctrl+d/u half page · g/G top/bottom · n/p files · N next unresolved · c comment · r reply · v resolve · e edit · d delete · a actions · D drafts · s send · q quit"
 		}
 	case screenFileAction:
 		hints = "j/k move · enter run action · esc back · q quit"
@@ -262,7 +262,7 @@ func (m model) reviewView() string {
 	inner := m.innerHeight()
 	files := paneStyle.Width(side).Render(fitHeight(m.filesView(), inner, side-4))
 	diffPane := paneStyle.Render(fitHeight(m.vp.View(), inner, center))
-	notes := paneStyle.Width(comments).Render(fitHeight(m.commentsView(), inner, comments-4))
+	notes := paneStyle.Width(comments).Render(fitHeight(m.scrollComments(inner), inner, comments-4))
 	return lipgloss.JoinHorizontal(lipgloss.Top, files, diffPane, notes)
 }
 
@@ -369,6 +369,21 @@ func (m *model) commentBlocks() []commentBlock {
 	return blocks
 }
 
+// commentStarts maps each thread to the line where its block begins in the
+// comments pane. It uses the same blocks as rendering and click handling so
+// scrolling follows the layout the user sees and clicks.
+func (m *model) commentStarts() map[string]int {
+	starts := make(map[string]int)
+	line := 2 // the title and the blank line below it
+	for _, block := range m.commentBlocks() {
+		starts[block.comment.ID] = line
+		for _, text := range block.lines {
+			line += 1 + strings.Count(text, "\n")
+		}
+	}
+	return starts
+}
+
 func (m model) commentsView() string {
 	var b strings.Builder
 	b.WriteString(titleStyle.Render("COMMENTS") + "\n\n")
@@ -385,6 +400,16 @@ func (m model) commentsView() string {
 		b.WriteString(strings.Join(block.lines, "\n") + "\n")
 	}
 	return b.String()
+}
+
+// scrollComments applies the pane offset before fitHeight caps the result to
+// the live pane height, so long threads can be paged through.
+func (m model) scrollComments(height int) string {
+	lines := strings.Split(strings.TrimSuffix(m.commentsView(), "\n"), "\n")
+	maxOffset := max(0, len(lines)-height)
+	start := min(max(m.commentOffset, 0), maxOffset)
+	end := min(len(lines), start+height)
+	return strings.Join(lines[start:end], "\n")
 }
 
 func (m model) helpOverlay() string {

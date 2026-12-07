@@ -112,8 +112,11 @@ type model struct {
 	fileIdx    int
 	fileOffset int
 	lineIdx    int
-	vp         viewport.Model
-	wordDiff   bool
+	// commentOffset is the first comment-pane line shown when the thread
+	// list is taller than the pane.
+	commentOffset int
+	vp            viewport.Model
+	wordDiff      bool
 
 	fileView    bool
 	fileLines   []string
@@ -333,6 +336,7 @@ func (m *model) resize() {
 	m.editor.SetWidth(centerW)
 	m.editor.SetHeight(min(6, max(3, m.height-12)))
 	m.clampFileOffset()
+	m.clampCommentOffset()
 }
 
 // innerHeight is the number of content rows inside a pane border.
