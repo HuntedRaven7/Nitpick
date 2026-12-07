@@ -45,7 +45,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case sessionsLoadedMsg:
 		if msg.err != nil {
 			m.status = msg.err.Error()
-			m.screen = screenHarness
+			m.screen = screenReview
 			return m, nil
 		}
 		m.sessions = msg.sessions
@@ -57,8 +57,24 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
-	case sendResultMsg:
-		m.result = msg
+	case sendStartedMsg:
+		if msg.err != nil {
+			m.result.err = msg.err
+			m.screen = screenDone
+			m.status = "delivery failed"
+			return m, nil
+		}
+		m.stream = msg.stream
+		return m, readLineCmd(m.stream)
+
+	case streamLineMsg:
+		m.streamOutput += msg.line
+		m.status = "streaming from " + m.result.harness + "…"
+		return m, readLineCmd(m.stream)
+
+	case streamDoneMsg:
+		m.stream = nil
+		m.result.err = msg.err
 		m.screen = screenDone
 		if msg.err != nil {
 			m.status = "delivery failed"
@@ -101,7 +117,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if key == "ctrl+c" {
 			return m, tea.Quit
 		}
-		if key == "q" && m.screen != screenSending && m.screen != screenRef && m.screen != screenSessionID {
+		if key == "q" && m.screen != screenSending && m.screen != screenRef && m.screen != screenSessionID &&
+			!(m.screen == screenSession && m.sessionFilter != "") {
 			return m, tea.Quit
 		}
 
@@ -112,8 +129,6 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateRef(key)
 		case screenReview:
 			return m.updateReview(msg, key)
-		case screenHarness:
-			return m.updateHarness(msg, key)
 		case screenSession:
 			return m.updateSession(msg, key)
 		case screenSessionID:
@@ -254,57 +269,67 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 		m.deleteAtCursor()
 		return m, nil
 	case "s":
-		m.beginSend()
-		return m, nil
+		return m, m.beginSend()
 	}
 	var cmd tea.Cmd
 	m.vp, cmd = m.vp.Update(msg)
 	return m, cmd
 }
 
-func (m *model) updateHarness(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cmd) {
-	if key == "esc" {
-		m.screen = screenReview
-		return m, nil
-	}
-	var cmd tea.Cmd
-	m.harnessList, cmd = m.harnessList.Update(msg)
-	if key == "enter" {
-		item, ok := m.harnessList.SelectedItem().(choice)
-		if !ok || item.id == "" {
-			m.status = "no harness installed"
-			return m, cmd
+// sessionHarness reports the harness of the highlighted row. Manual session
+// IDs keep the previously chosen harness when no row carries an agent.
+func (m *model) sessionHarness() agent.Harness {
+	item, ok := m.sessionList.SelectedItem().(choice)
+	if ok && item.agentID != "" {
+		if h, found := agent.ByID(item.agentID); found {
+			return h
 		}
-		h, found := agent.ByID(item.id)
-		if !found {
-			m.status = "unknown harness " + item.id
-			return m, cmd
-		}
-		m.chosen = h
-		m.status = "loading sessions…"
-		return m, loadSessionsCmd(h, m.repoRoot)
 	}
-	return m, cmd
+	return m.chosen
 }
 
 func (m *model) updateSession(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cmd) {
 	if key == "esc" {
-		m.screen = screenHarness
+		if m.sessionFilter != "" {
+			m.sessionFilter = ""
+			m.buildSessionItems()
+			return m, nil
+		}
+		m.screen = screenReview
+		return m, nil
+	}
+	if key == "backspace" && m.sessionFilter != "" {
+		runes := []rune(m.sessionFilter)
+		m.sessionFilter = string(runes[:len(runes)-1])
+		m.buildSessionItems()
 		return m, nil
 	}
 	if key == "i" {
+		if h := m.sessionHarness(); h != nil {
+			m.chosen = h
+		}
 		m.sessionIDBuf = ""
 		m.screen = screenSessionID
 		m.status = "type a session ID, then Enter"
 		return m, nil
 	}
+	if text := keyText(key); text != "" {
+		if m.sessionFilter != "" || (text != "j" && text != "k" && text != "q") {
+			m.sessionFilter += text
+			m.buildSessionItems()
+			return m, nil
+		}
+	}
 	var cmd tea.Cmd
 	m.sessionList, cmd = m.sessionList.Update(msg)
 	if key == "enter" {
 		item, ok := m.sessionList.SelectedItem().(choice)
-		if !ok || m.chosen == nil {
+		h := m.sessionHarness()
+		if !ok || h == nil {
+			m.status = "no agent available — install one or press i"
 			return m, cmd
 		}
+		m.chosen = h
 		prompt := review.Format(m.review, m.diff, m.repoName)
 		if m.dryRun {
 			m.result = sendResultMsg{harness: m.chosen.Name(), session: item.desc, prompt: prompt}
@@ -312,9 +337,7 @@ func (m *model) updateSession(msg tea.KeyPressMsg, key string) (tea.Model, tea.C
 			m.status = "dry run — nothing was sent"
 			return m, nil
 		}
-		m.screen = screenSending
-		m.status = "sending to " + m.chosen.Name() + "…"
-		return m, sendCmd(m.chosen, m.repoRoot, item.id, prompt)
+		return m, m.beginDelivery(item.id, item.desc, prompt)
 	}
 	return m, cmd
 }
@@ -322,6 +345,10 @@ func (m *model) updateSession(msg tea.KeyPressMsg, key string) (tea.Model, tea.C
 func (m *model) updateSessionID(key string) (tea.Model, tea.Cmd) {
 	switch key {
 	case "enter":
+		if m.chosen == nil {
+			m.status = "no agent available — install one or press esc"
+			return m, nil
+		}
 		id := strings.TrimSpace(m.sessionIDBuf)
 		if id == "" {
 			m.status = "no session ID entered"
@@ -334,9 +361,7 @@ func (m *model) updateSessionID(key string) (tea.Model, tea.Cmd) {
 			m.status = "dry run — nothing was sent"
 			return m, nil
 		}
-		m.screen = screenSending
-		m.status = "sending to " + m.chosen.Name() + "…"
-		return m, sendCmd(m.chosen, m.repoRoot, id, prompt)
+		return m, m.beginDelivery(id, sessionTitle(id), prompt)
 	case "esc":
 		m.screen = screenSession
 		return m, nil
@@ -594,32 +619,80 @@ func (m *model) deleteAtCursor() {
 	m.status = "comment deleted"
 }
 
-func (m *model) beginSend() {
+// beginDelivery records the summary before starting, so an early failure and
+// the streamed view both have the same metadata.
+func (m *model) beginDelivery(sessionID, sessionLabel, prompt string) tea.Cmd {
+	m.result = sendResultMsg{harness: m.chosen.Name(), session: sessionLabel, prompt: prompt}
+	m.streamOutput = ""
+	m.screen = screenSending
+	m.status = "streaming from " + m.chosen.Name() + "…"
+	return startSendCmd(m.chosen, m.repoRoot, sessionID, prompt)
+}
+
+func (m *model) beginSend() tea.Cmd {
 	if len(m.review.Comments) == 0 {
 		m.status = "add a comment first (c)"
-		return
+		return nil
 	}
 	prompt := review.Format(m.review, m.diff, m.repoName)
 	if m.dryRun {
 		m.result = sendResultMsg{harness: "dry run", session: "not sent", prompt: prompt}
 		m.screen = screenDone
 		m.status = "dry run — nothing was sent"
-		return
+		return nil
 	}
-	m.screen = screenHarness
-	m.status = "choose an agent"
+	m.buildSessionItems()
+	m.screen = screenSession
+	m.status = "loading sessions…"
+	return loadAllSessionsCmd(m.repoRoot)
 }
 
 func (m *model) buildSessionItems() {
-	items := []list.Item{
-		choice{title: "＋ New session", desc: "start a fresh conversation with these comments", id: ""},
+	title := "Choose a session"
+	query := strings.ToLower(strings.TrimSpace(m.sessionFilter))
+	if query != "" {
+		title += "  /" + m.sessionFilter
+	}
+	m.sessionList.Title = title
+
+	var items []list.Item
+	if query == "" {
+		for _, h := range agent.Detected() {
+			items = append(items, choice{
+				title:   fmt.Sprintf("%s ＋ New session", h.Icon()),
+				desc:    h.Name() + " · start a fresh conversation with these comments",
+				agentID: h.ID(),
+			})
+		}
 	}
 	for _, s := range m.sessions {
+		if query != "" && !strings.Contains(strings.ToLower(s.Title), query) && !strings.Contains(strings.ToLower(s.ID), query) {
+			continue
+		}
+		if s.AgentID == "" {
+			if m.chosen != nil {
+				s.AgentID = m.chosen.ID()
+			} else {
+				s.AgentID = agent.All[0].ID()
+			}
+		}
+		h, found := agent.ByID(s.AgentID)
+		if !found {
+			continue
+		}
 		id := s.ID
 		if len(id) > 18 {
 			id = id[:18] + "…"
 		}
-		items = append(items, choice{title: s.Title, desc: id + " · " + s.UpdatedAt.Format("Jan 2 15:04"), id: s.ID})
+		items = append(items, choice{
+			title:   fmt.Sprintf("%s %s", h.Icon(), s.Title),
+			desc:    id + " · " + h.Name() + " · " + s.UpdatedAt.Format("Jan 2 15:04"),
+			id:      s.ID,
+			agentID: h.ID(),
+		})
 	}
 	m.sessionList.SetItems(items)
+	if query != "" {
+		m.sessionList.GoToStart()
+	}
 }

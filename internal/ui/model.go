@@ -4,6 +4,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"io"
 	"path/filepath"
 	"strings"
 
@@ -24,7 +25,6 @@ const (
 	screenSource screen = iota
 	screenRef
 	screenReview
-	screenHarness
 	screenSession
 	screenSessionID
 	screenSending
@@ -32,9 +32,10 @@ const (
 )
 
 type choice struct {
-	title string
-	desc  string
-	id    string
+	title   string
+	desc    string
+	id      string
+	agentID string
 }
 
 func (c choice) Title() string       { return c.title }
@@ -57,6 +58,15 @@ type sendResultMsg struct {
 	session string
 	prompt  string
 }
+
+type sendStartedMsg struct {
+	stream *agent.Stream
+	err    error
+}
+
+type streamLineMsg struct{ line string }
+
+type streamDoneMsg struct{ err error }
 
 type model struct {
 	repoRoot  string
@@ -91,16 +101,18 @@ type model struct {
 	editContent string
 	editID      string
 
-	harnessList  list.Model
-	harnesses    []agent.Harness
-	chosen       agent.Harness
-	sessionList  list.Model
-	sessions     []agent.Session
-	sessionIDBuf string
+	chosen        agent.Harness
+	sessionList   list.Model
+	sessions      []agent.Session
+	sessionIDBuf  string
+	sessionFilter string
 
 	status  string
 	loading bool
 	result  sendResultMsg
+
+	stream       *agent.Stream
+	streamOutput string
 }
 
 // New builds the root model. A pre-set source skips the startup picker.
@@ -132,30 +144,10 @@ func New(root, draftPath string, saved review.Review, dryRun bool, preset gitx.S
 	m.sourceList.Title = "Nitpick — what are you reviewing?"
 	m.sourceList.SetShowStatusBar(false)
 
-	detected := agent.Detected()
-	m.harnesses = detected
-	harnessItems := make([]list.Item, 0, len(detected)+1)
-	for _, h := range detected {
-		harnessItems = append(harnessItems, choice{
-			title: fmt.Sprintf("%s %s", h.Icon(), h.Name()),
-			desc:  "installed — choose a session to send comments to",
-			id:    h.ID(),
-		})
-	}
-	if len(detected) == 0 {
-		harnessItems = append(harnessItems, choice{
-			title: "No agent harness found on PATH",
-			desc:  "Install opencode, claude, codex or pi, then restart Nitpick",
-			id:    "",
-		})
-	}
-	m.harnessList = list.New(harnessItems, list.NewDefaultDelegate(), 60, 8)
-	m.harnessList.Title = "Send comments to which agent?"
-	m.harnessList.SetShowStatusBar(false)
-
 	m.sessionList = list.New(nil, list.NewDefaultDelegate(), 60, 10)
 	m.sessionList.Title = "Choose a session"
 	m.sessionList.SetShowStatusBar(false)
+	m.sessionList.SetFilteringEnabled(false)
 
 	m.vp = viewport.New(viewport.WithWidth(60), viewport.WithHeight(20))
 	m.vp.LeftGutterFunc = viewport.NoGutter
@@ -191,20 +183,35 @@ func loadDiffCmd(root string, source gitx.Source, ref string) tea.Cmd {
 	}
 }
 
-func loadSessionsCmd(h agent.Harness, root string) tea.Cmd {
+func loadAllSessionsCmd(root string) tea.Cmd {
 	return func() tea.Msg {
-		sessions, err := h.ListSessions(root)
-		if err != nil {
-			return sessionsLoadedMsg{err: err}
-		}
+		sessions := agent.AllSessions(root)
 		return sessionsLoadedMsg{sessions: sessions}
 	}
 }
 
-func sendCmd(h agent.Harness, root, sessionID, prompt string) tea.Cmd {
+// startSendCmd begins a delivery and hands its live output to the UI. The
+// process is uncancellable by the model, matching the previous headless send.
+func startSendCmd(h agent.Harness, root, sessionID, prompt string) tea.Cmd {
 	return func() tea.Msg {
-		err := h.Send(context.Background(), root, sessionID, prompt)
-		return sendResultMsg{err: err, harness: h.Name(), session: sessionTitle(sessionID), prompt: prompt}
+		stream, err := h.SendStream(context.Background(), root, sessionID, prompt)
+		return sendStartedMsg{stream: stream, err: err}
+	}
+}
+
+// readLineCmd reads one line in a command so the terminal keeps rendering
+// while a slow agent is still working.
+func readLineCmd(s *agent.Stream) tea.Cmd {
+	return func() tea.Msg {
+		line, err := s.ReadLine()
+		if err == io.EOF {
+			return streamDoneMsg{err: s.Close()}
+		}
+		if err != nil {
+			_ = s.Close()
+			return streamDoneMsg{err: err}
+		}
+		return streamLineMsg{line: line}
 	}
 }
 
@@ -226,8 +233,6 @@ func (m *model) resize() {
 	listH := max(5, min(m.height-10, 14))
 	m.sourceList.SetWidth(listW)
 	m.sourceList.SetHeight(listH)
-	m.harnessList.SetWidth(listW)
-	m.harnessList.SetHeight(listH)
 	m.sessionList.SetWidth(listW)
 	m.sessionList.SetHeight(listH)
 
