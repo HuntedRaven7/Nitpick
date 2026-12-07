@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -44,6 +45,30 @@ func TestLoadMissingIsEmpty(t *testing.T) {
 	c, err := Load(filepath.Join(t.TempDir(), "missing.toml"))
 	if err != nil || c.Defaults.Source != "" {
 		t.Fatalf("config = %+v, %v", c, err)
+	}
+	if c.RememberLastUsed || len(c.Favorites) != 0 {
+		t.Fatalf("opt-ins must default off: %+v", c)
+	}
+}
+
+func TestLoadSessionOptIns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	data := `remember_last_used = true
+favorites = ["claude/abc", "opencode/def"]
+`
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.RememberLastUsed {
+		t.Error("remember_last_used did not load")
+	}
+	want := []string{"claude/abc", "opencode/def"}
+	if !slices.Equal(c.Favorites, want) {
+		t.Errorf("favorites = %v, want %v", c.Favorites, want)
 	}
 }
 

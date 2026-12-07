@@ -131,25 +131,27 @@ type model struct {
 	fileLines   []string
 	fileLineIdx int
 
-	editor         textarea.Model
-	editing        bool
-	showHelp       bool
-	templateOpen   bool
-	templateIdx    int
-	templates      []review.Template
-	defaultAgent   string
-	editFile       string
-	editLine       int
-	editContent    string
-	externalEditor string
-	editID         string
-	replyID        string
-
-	chosen        agent.Harness
-	sessionList   list.Model
-	sessions      []agent.Session
-	sessionIDBuf  string
-	sessionFilter string
+	editor           textarea.Model
+	editing          bool
+	showHelp         bool
+	templateOpen     bool
+	templateIdx      int
+	templates        []review.Template
+	defaultAgent     string
+	favorites        []string
+	rememberLastUsed bool
+	lastUsed         review.LastUsed
+	editFile         string
+	editLine         int
+	editContent      string
+	externalEditor   string
+	editID           string
+	replyID          string
+	chosen           agent.Harness
+	sessionList      list.Model
+	sessions         []agent.Session
+	sessionIDBuf     string
+	sessionFilter    string
 
 	actionList   list.Model
 	draftList    list.Model
