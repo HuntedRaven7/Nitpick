@@ -166,7 +166,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		if m.editing {
 			if m.templateOpen {
-				templates := review.Templates()
+				templates := m.templates
 				switch key {
 				case "j", "down":
 					m.templateIdx = min(m.templateIdx+1, len(templates)-1)
@@ -1456,6 +1456,14 @@ func (m *model) buildSessionItems() {
 		})
 	}
 	m.sessionList.SetItems(items)
+	if m.defaultAgent != "" {
+		for i, item := range items {
+			if c, ok := item.(choice); ok && c.agentID == m.defaultAgent {
+				m.sessionList.Select(i)
+				break
+			}
+		}
+	}
 	if query != "" {
 		m.sessionList.GoToStart()
 	}

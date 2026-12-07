@@ -136,6 +136,8 @@ type model struct {
 	showHelp     bool
 	templateOpen bool
 	templateIdx  int
+	templates    []review.Template
+	defaultAgent string
 	editFile     string
 	editLine     int
 	editContent  string
@@ -234,6 +236,7 @@ func New(root, draftPath string, saved review.Review, dryRun bool, preset gitx.S
 
 	m.vp = viewport.New(viewport.WithWidth(60), viewport.WithHeight(20))
 	m.vp.LeftGutterFunc = viewport.NoGutter
+	m.templates = review.Templates()
 	m.editor = textarea.New()
 	m.editor.Placeholder = "What should the agent change or explain?"
 	m.editor.Prompt = "> "
