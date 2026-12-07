@@ -24,9 +24,40 @@ const (
 	baseIconWindsurf = "\uf072" // nf-fa-paper-plane
 )
 
+// Plain ASCII badges for terminals without a patched font. Config selects
+// them with icons = "ascii", which Apply exports as NITPICK_ICONS=ascii.
+const iconSetEnv = "NITPICK_ICONS"
+
+var asciiBadges = map[string]string{
+	"opencode": "[OP]",
+	"claude":   "[CL]",
+	"codex":    "[CX]",
+	"pi":       "[PI]",
+	"copilot":  "[CP]",
+	"cline":    "[CN]",
+	"continue": "[CT]",
+	"cursor":   "[CU]",
+	"gemini":   "[GE]",
+	"aider":    "[AI]",
+	"amp":      "[AM]",
+	"kilo":     "[KI]",
+	"roo":      "[RO]",
+	"windsurf": "[WS]",
+}
+
+func asciiIcon(id string) string {
+	if badge, ok := asciiBadges[id]; ok {
+		return badge
+	}
+	return "[PL]"
+}
+
 func icon(id, fallback string) string {
 	if v := os.Getenv("NITPICK_ICON_" + strings.ToUpper(id)); v != "" {
 		return v
+	}
+	if os.Getenv(iconSetEnv) == "ascii" {
+		return asciiIcon(id)
 	}
 	return fallback
 }

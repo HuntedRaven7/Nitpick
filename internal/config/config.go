@@ -38,6 +38,8 @@ type Config struct {
 	Keys      map[string]string       `toml:"keys"`
 	Agents    map[string]AgentOptions `toml:"agents"`
 	Editor    string                  `toml:"editor"` // name or absolute path; falls back to $EDITOR, then vi
+	// Icons selects the icon set: "nerd-font" (default) or "ascii".
+	Icons string `toml:"icons"`
 	// RememberLastUsed preselects the session chosen in the previous run.
 	RememberLastUsed bool `toml:"remember_last_used"`
 	// Favorites promotes sessions to the top of the picker. Each entry is
@@ -96,6 +98,11 @@ func (c Config) Validate() error {
 			return fmt.Errorf("templates[%d] needs both label and body", i)
 		}
 	}
+	switch c.Icons {
+	case "", "nerd-font", "ascii":
+	default:
+		return fmt.Errorf("icons %q is not a known icon set", c.Icons)
+	}
 	return nil
 }
 
@@ -119,6 +126,7 @@ func (c Config) Apply() {
 			_ = os.Setenv(key, value)
 		}
 	}
+	set("NITPICK_ICONS", c.Icons)
 	for id, opts := range c.Agents {
 		set("NITPICK_ICON_"+strings.ToUpper(id), opts.Icon)
 		if key, ok := sessionDirVars[id]; ok {
