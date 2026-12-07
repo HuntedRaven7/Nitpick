@@ -35,6 +35,83 @@ func (s Source) Label() string {
 	}
 }
 
+// FileAction changes the git state of a single file.
+type FileAction string
+
+const (
+	StageFile   FileAction = "stage"
+	UnstageFile FileAction = "unstage"
+	DiscardFile FileAction = "discard"
+)
+
+// FileActions are the menu entries, in display order.
+var FileActions = []FileAction{StageFile, UnstageFile, DiscardFile}
+
+func (a FileAction) Label() string {
+	switch a {
+	case StageFile:
+		return "Stage file"
+	case UnstageFile:
+		return "Unstage file"
+	case DiscardFile:
+		return "Discard all changes to file"
+	default:
+		return string(a)
+	}
+}
+
+// Verb is the past-tense label used in status messages.
+func (a FileAction) Verb() string {
+	switch a {
+	case StageFile:
+		return "staged"
+	case UnstageFile:
+		return "unstaged"
+	case DiscardFile:
+		return "discarded"
+	default:
+		return string(a)
+	}
+}
+
+// Apply runs the action on path in the repository rooted at root.
+func (a FileAction) Apply(root, path string) error {
+	switch a {
+	case StageFile:
+		return runQuiet(root, "add", "--", path)
+	case UnstageFile:
+		return runQuiet(root, "restore", "--staged", "--", path)
+	case DiscardFile:
+		return discard(root, path)
+	default:
+		return fmt.Errorf("unknown file action %q", a)
+	}
+}
+
+// discard returns the file to HEAD. A path unknown to git has no HEAD or index
+// entry, so it can only be removed from disk.
+func discard(root, path string) error {
+	if hasInHEAD(root, path) || hasInIndex(root, path) {
+		return runQuiet(root, "restore", "--source=HEAD", "--staged", "--worktree", "--", path)
+	}
+	return runQuiet(root, "clean", "-f", "--", path)
+}
+
+func hasInHEAD(root, path string) bool {
+	_, err := run(root, "cat-file", "-e", "HEAD:"+path)
+	return err == nil
+}
+
+func hasInIndex(root, path string) bool {
+	_, err := run(root, "ls-files", "--error-unmatch", "--", path)
+	return err == nil
+}
+
+func runQuiet(dir string, args ...string) error {
+	_, err := run(dir, args...)
+	return err
+}
+
 // RepoRoot returns the top-level directory of the repository containing dir.
 func RepoRoot(dir string) (string, error) {
 	out, err := run(dir, "rev-parse", "--show-toplevel")
@@ -44,9 +121,7 @@ func RepoRoot(dir string) (string, error) {
 	return strings.TrimSpace(out), nil
 }
 
-// Diff returns a color-free unified diff for the requested source. ref selects
-// the comparison: a ref name for Ref, or a PR number or URL for PR. An empty
-// value uses the source default.
+// Diff returns a color-free unified diff for the requested source.
 func Diff(root string, source Source, ref string) (string, error) {
 	switch source {
 	case WorkingTree:
@@ -57,6 +132,12 @@ func Diff(root string, source Source, ref string) (string, error) {
 		return base + untrackedDiffs(root), nil
 	case Staged:
 		return run(root, "diff", "--no-color", "--cached")
+	case PR:
+		selector := strings.TrimSpace(ref)
+		if selector == "" {
+			return runGH(root, "pr", "diff")
+		}
+		return runGH(root, "pr", "diff", selector)
 	case Ref:
 		ref = strings.TrimSpace(ref)
 		if ref == "" {
@@ -66,12 +147,6 @@ func Diff(root string, source Source, ref string) (string, error) {
 			return "", fmt.Errorf("unknown ref %q: %w", ref, err)
 		}
 		return run(root, "diff", "--no-color", ref+"...HEAD")
-	case PR:
-		selector := strings.TrimSpace(ref)
-		if selector == "" {
-			return runGH(root, "pr", "diff")
-		}
-		return runGH(root, "pr", "diff", selector)
 	default:
 		return "", fmt.Errorf("unknown diff source %q", source)
 	}
@@ -102,10 +177,6 @@ func untrackedDiffs(root string) string {
 	return b.String()
 }
 
-func run(dir string, args ...string) (string, error) {
-	return runCmd("git", dir, args...)
-}
-
 func runGH(dir string, args ...string) (string, error) {
 	return runCmd("gh", dir, args...)
 }
@@ -119,6 +190,19 @@ func runCmd(bin, dir string, args ...string) (string, error) {
 			return "", fmt.Errorf("%s %s: %s", bin, strings.Join(args, " "), strings.TrimSpace(string(ee.Stderr)))
 		}
 		return "", fmt.Errorf("%s %s: %w", bin, strings.Join(args, " "), err)
+	}
+	return string(out), nil
+}
+
+func run(dir string, args ...string) (string, error) {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			return "", fmt.Errorf("git %s: %s", strings.Join(args, " "), strings.TrimSpace(string(ee.Stderr)))
+		}
+		return "", fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
 	}
 	return string(out), nil
 }

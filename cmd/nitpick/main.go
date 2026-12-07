@@ -46,14 +46,6 @@ func main() {
 		fail(fmt.Errorf("unknown --source %q (want working-tree, staged, ref, or pr)", *sourceFlag))
 	}
 
-	selector := *refFlag
-	if *prFlag != "" {
-		if source != "" && source != gitx.PR {
-			fail(fmt.Errorf("--pr cannot be combined with --source=%s", source))
-		}
-		source, selector = gitx.PR, *prFlag
-	}
-
 	draftPath := *reviewFlag
 	if draftPath == "" {
 		draftPath = filepath.Join(root, ".nitpick", "review.json")
@@ -61,6 +53,14 @@ func main() {
 	saved, err := review.Load(draftPath)
 	if err != nil {
 		fail(err)
+	}
+
+	selector := *refFlag
+	if *prFlag != "" {
+		if source != "" && source != gitx.PR {
+			fail(fmt.Errorf("--pr cannot be combined with --source=%s", source))
+		}
+		source, selector = gitx.PR, *prFlag
 	}
 
 	m := ui.New(root, draftPath, saved, *dryRun, source, selector)
