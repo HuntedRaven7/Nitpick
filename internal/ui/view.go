@@ -481,7 +481,7 @@ func (m model) editorOverlay() string {
 		m.editor.View(),
 	}
 	if m.templateOpen {
-		templates := review.Templates()
+		templates := m.templates
 		lines = append(lines, dimStyle.Render("j/k choose · enter insert · esc back"))
 		for i, tmpl := range templates {
 			label := truncate(fmt.Sprintf("%2d  %s — %s", i+1, tmpl.Label, tmpl.Body), max(8, m.width-6))
