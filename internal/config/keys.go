@@ -39,6 +39,8 @@ const (
 	ActionEditor         = "editor"
 	ActionExport         = "export"
 	ActionWatch          = "watch"
+	ActionToggleReviewed = "toggle_reviewed"
+	ActionInfoStrip      = "info_strip"
 )
 
 // keySpec holds an action's built-in key and the alternate keystrokes the UI
@@ -81,6 +83,8 @@ var keySpecs = map[string]keySpec{
 	ActionEditor:         {key: "shift+e"},
 	ActionExport:         {key: "shift+x"},
 	ActionWatch:          {key: "t"},
+	ActionToggleReviewed: {key: "m"},
+	ActionInfoStrip:      {key: "shift+i"},
 }
 
 // Controls that the UI always handles itself and that no action may claim.
@@ -90,7 +94,7 @@ var reservedKeys = map[string]string{
 	"backspace": "backspace is reserved for editing filters",
 	"ctrl+c":    "ctrl+c is reserved for quitting immediately",
 	"ctrl+j":    "ctrl+j is reserved for enter",
-	"/":         "/ is reserved for starting a file filter",
+	"/":         "/ is reserved for starting a diff search",
 }
 
 // KeyMap maps every action to its resolved key string.
