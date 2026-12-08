@@ -605,3 +605,53 @@ func TestCancelInFlightDeliveryKeepsThreadsUnresolved(t *testing.T) {
 		t.Fatalf("cancelled delivery resolved threads: %+v", m.review.Comments)
 	}
 }
+
+func TestStaleDeliveryMessagesDoNotAffectNewDelivery(t *testing.T) {
+	m := streamingModel(t, "#!/bin/sh\nprintf 'first line\\n'\n")
+
+	m, cmd := pickAndConfirm(t, m)
+	msg := cmd()
+	stale, ok := msg.(sendStartedMsg)
+	if !ok || stale.err != nil {
+		t.Fatalf("first start = %#v", msg)
+	}
+	m, cmd = sendWithCmd(m, stale)
+	msg = cmd()
+	if _, ok := msg.(streamLineMsg); !ok {
+		t.Fatalf("first stream = %#v", msg)
+	}
+
+	m, _ = sendWithCmd(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.screen != screenReview || m.status != "send cancelled" {
+		t.Fatalf("after esc: screen = %v, status = %q", m.screen, m.status)
+	}
+	m.screen = screenSession
+
+	m, cmd = pickAndConfirm(t, m)
+	msg = cmd()
+	current, ok := msg.(sendStartedMsg)
+	if !ok || current.err != nil {
+		t.Fatalf("second start = %#v", msg)
+	}
+	m, cmd = sendWithCmd(m, current)
+
+	m, _ = sendWithCmd(m, stale)
+	m, _ = sendWithCmd(m, streamDoneMsg{})
+	if m.screen != screenSending || m.status != "streaming from opencode…" {
+		t.Fatalf("stale message took over second delivery: screen = %v, status = %q", m.screen, m.status)
+	}
+
+	msg = cmd()
+	if line, ok := msg.(streamLineMsg); !ok || line.line != "first line\n" {
+		t.Fatalf("second stream = %#v", msg)
+	}
+	m, cmd = sendWithCmd(m, msg)
+	msg = cmd()
+	if done, ok := msg.(streamDoneMsg); !ok || done.err != nil {
+		t.Fatalf("second done = %#v", msg)
+	}
+	m, _ = sendWithCmd(m, msg)
+	if m.screen != screenDone || m.status != "comments sent" {
+		t.Fatalf("second delivery did not finish cleanly: screen = %v, status = %q", m.screen, m.status)
+	}
+}

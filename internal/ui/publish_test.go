@@ -293,3 +293,19 @@ func TestPublishRequestCoversFileRangeAndTaggedThreads(t *testing.T) {
 		t.Errorf("tagged comment = %+v", payload.Comments[1])
 	}
 }
+
+func TestPublishConfirmationStripsControlCharacters(t *testing.T) {
+	r := review.Review{}
+	r.Add(review.NewComment("a\x1b[2J.txt", 1, "fix \x1b[31mINJECTED"))
+	m := publishTestModel(t, gitx.PR, "14", false, r)
+	m, _ = pressWithCmd(m, 'P')
+	view := m.confirmPublishView()
+	for _, payload := range []string{"\x1b[2J.txt", "\x1b[31mINJECTED"} {
+		if strings.Contains(view, payload) {
+			t.Fatalf("confirm view kept control payload %q: %q", payload, view)
+		}
+	}
+	if !strings.Contains(view, "[31mINJECTED") {
+		t.Fatalf("confirm view dropped the comment body: %q", view)
+	}
+}
