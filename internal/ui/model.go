@@ -416,9 +416,9 @@ func sessionTitle(id string) string {
 		return "new session"
 	}
 	if len(id) > 16 {
-		return id[:16] + "…"
+		return displayText(id[:16]) + "…"
 	}
-	return id
+	return displayText(id)
 }
 
 func (m *model) resize() {

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode"
 
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
@@ -1877,8 +1878,8 @@ func (m *model) buildSessionItems() {
 			id = id[:18] + "…"
 		}
 		c := choice{
-			title:   fmt.Sprintf("%s %s", h.Icon(), s.Title),
-			desc:    id + " · " + h.Name() + " · " + s.UpdatedAt.Format("Jan 2 15:04"),
+			title:   fmt.Sprintf("%s %s", h.Icon(), displayText(s.Title)),
+			desc:    displayText(id) + " · " + h.Name() + " · " + s.UpdatedAt.Format("Jan 2 15:04"),
 			id:      s.ID,
 			agentID: h.ID(),
 		}
@@ -1919,4 +1920,15 @@ func (m *model) buildSessionItems() {
 	if query != "" {
 		m.sessionList.GoToStart()
 	}
+}
+
+// displayText removes control characters before a session label reaches the
+// terminal, so a hostile ID cannot emit escape sequences.
+func displayText(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s)
 }

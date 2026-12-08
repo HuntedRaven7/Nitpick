@@ -336,3 +336,20 @@ func TestSessionFooterDescribesFilterAndManualID(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionDisplaysStripControlCharacters(t *testing.T) {
+	evil := "ses_\x1b]52;c;payload\x07"
+	m := sessionPicker(t, agent.Session{ID: evil, Title: "fix \x1b[31mauth"})
+	m.buildSessionItems()
+	for _, item := range m.sessionList.Items() {
+		c := item.(choice)
+		for _, field := range []string{c.title, c.desc} {
+			if strings.ContainsAny(field, "\x1b\x07") {
+				t.Fatalf("session row kept a control character: %q", field)
+			}
+		}
+	}
+	if got := sessionTitle(evil); strings.ContainsAny(got, "\x1b\x07") {
+		t.Fatalf("manual session label kept a control character: %q", got)
+	}
+}
