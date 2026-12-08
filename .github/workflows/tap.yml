@@ -27,7 +27,11 @@ jobs:
           test -s "$RUNNER_TEMP/nitpick.rb"
       - name: Fetch release checksums
         run: |
-          gh release download --repo HuntedRaven7/Nitpick \
+          set -euo pipefail
+          version=$(grep -oE 'version "[^"]+"' "$RUNNER_TEMP/nitpick.rb" | head -1 | cut -d'"' -f2)
+          test -n "$version"
+          case "$version" in v*) ;; *) version="v$version" ;; esac
+          gh release download "$version" --repo HuntedRaven7/Nitpick \
             --pattern checksums.txt --dir "$RUNNER_TEMP/tap-smoke" --clobber
           test -s "$RUNNER_TEMP/tap-smoke/checksums.txt"
       - name: Compare cask with release checksums
