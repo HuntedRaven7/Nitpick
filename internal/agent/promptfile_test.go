@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -170,7 +171,7 @@ const (
 	legacyInstructionSuffix = " as the complete review prompt and carry it out. Do not modify that file."
 )
 
-func legacyCursorPromptPath(t *testing.T, instruction, root string) string {
+func legacyCursorPromptPath(t *testing.T, instruction, dir, root string) string {
 	t.Helper()
 	if !strings.HasPrefix(instruction, legacyInstructionPrefix) || !strings.HasSuffix(instruction, legacyInstructionSuffix) {
 		t.Fatalf("instruction = %q, want a fixed file-reading instruction", instruction)
@@ -179,22 +180,25 @@ func legacyCursorPromptPath(t *testing.T, instruction, root string) string {
 	if !filepath.IsAbs(path) {
 		t.Errorf("prompt path = %q, want absolute", path)
 	}
-	if !strings.HasPrefix(path, root+string(filepath.Separator)) {
-		t.Errorf("prompt path = %q, want under %q", path, root)
+	if !strings.HasPrefix(path, dir+string(filepath.Separator)) {
+		t.Errorf("prompt path = %q, want under %q", path, dir)
+	}
+	if strings.HasPrefix(path, root+string(filepath.Separator)) {
+		t.Errorf("prompt path = %q, want outside %q", path, root)
 	}
 	return path
 }
 
-func legacyCursorArgs(t *testing.T, argsLog, root string) string {
+func legacyCursorArgs(t *testing.T, argsLog, root string) (string, string) {
 	t.Helper()
 	data, err := os.ReadFile(argsLog)
 	if err != nil {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-	want := []string{"-p", "--resume", "ses_42"}
-	if len(lines) != len(want)+1 {
-		t.Fatalf("args = %q, want %d arguments", lines, len(want)+1)
+	want := []string{"-p", "--resume", "ses_42", "--add-dir"}
+	if len(lines) != len(want)+2 {
+		t.Fatalf("args = %q, want %d arguments", lines, len(want)+2)
 	}
 	for i, arg := range want {
 		if lines[i] != arg {
@@ -204,22 +208,30 @@ func legacyCursorArgs(t *testing.T, argsLog, root string) string {
 	if strings.Contains(strings.Join(lines, "\n"), promptSentinel) {
 		t.Errorf("args = %q, want no prompt", lines)
 	}
-	return legacyCursorPromptPath(t, lines[len(lines)-1], root)
+	dir := lines[len(lines)-2]
+	if !filepath.IsAbs(dir) {
+		t.Errorf("prompt dir = %q, want absolute", dir)
+	}
+	path := legacyCursorPromptPath(t, lines[len(lines)-1], dir, root)
+	return dir, path
 }
 
 func assertCursorLegacyArgs(t *testing.T, argsLog, root string) {
 	t.Helper()
-	path := legacyCursorArgs(t, argsLog, root)
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Errorf("prompt file %s still exists after delivery: %v", path, err)
+	dir, _ := legacyCursorArgs(t, argsLog, root)
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("prompt dir %s still exists after delivery: %v", dir, err)
 	}
 }
 
-func TestCursorLegacyKeepsPromptInArgv(t *testing.T) {
+func TestCursorLegacyUsesPromptDirOutsideRepo(t *testing.T) {
 	for _, mode := range []string{"Send", "SendStream"} {
 		t.Run(mode, func(t *testing.T) {
 			bin := t.TempDir()
 			root := t.TempDir()
+			if out, err := exec.Command("git", "init", "-q", root).CombinedOutput(); err != nil {
+				t.Fatalf("git init: %v: %s", err, out)
+			}
 			installPromptFileFakes(t, bin, "--yolo")
 			argsLog := filepath.Join(bin, "args.log")
 			fileLog := filepath.Join(bin, "prompt-file.log")
@@ -245,7 +257,7 @@ func TestCursorLegacyKeepsPromptInArgv(t *testing.T) {
 					t.Fatalf("first line = %q, err = %v", line, err)
 				}
 			}
-			path := legacyCursorArgs(t, argsLog, root)
+			dir, path := legacyCursorArgs(t, argsLog, root)
 			delivered, err := os.ReadFile(fileLog)
 			if err != nil {
 				t.Fatal(err)
@@ -267,7 +279,19 @@ func TestCursorLegacyKeepsPromptInArgv(t *testing.T) {
 			if strings.Contains(string(stdin), promptSentinel) {
 				t.Errorf("CLI received the prompt on stdin: %q", stdin)
 			}
+			if out, err := exec.Command("git", "-C", root, "status", "--porcelain").CombinedOutput(); err != nil {
+				t.Fatalf("git status: %v: %s", err, out)
+			} else if len(out) != 0 {
+				t.Errorf("git status = %q, want empty", out)
+			}
 			if stream != nil {
+				info, err = os.Stat(dir)
+				if err != nil {
+					t.Fatalf("prompt dir removed before Close: %v", err)
+				}
+				if got := info.Mode().Perm(); got != 0o700 {
+					t.Errorf("prompt dir mode = %o, want 700", got)
+				}
 				info, err = os.Stat(path)
 				if err != nil {
 					t.Fatalf("prompt file removed before Close: %v", err)
