@@ -138,3 +138,44 @@ func TestExportOverwritesPreviousOutput(t *testing.T) {
 		t.Fatalf("stale markdown left behind: %q", md)
 	}
 }
+
+func TestExportReplacesSymlinkedDestinations(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, ".nitpick")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mdPath, patchPath := ExportPaths(root)
+	for _, path := range []string{mdPath, patchPath} {
+		victim := filepath.Join(root, filepath.Base(path)+".victim")
+		if err := os.WriteFile(victim, []byte("untouched\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(victim, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := Export(root, exportFixture()); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{mdPath, patchPath} {
+		victim := filepath.Join(root, filepath.Base(path)+".victim")
+		got, err := os.ReadFile(victim)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != "untouched\n" {
+			t.Errorf("%s changed to %q", victim, got)
+		}
+		info, err := os.Lstat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !info.Mode().IsRegular() {
+			t.Errorf("%s is %v, want a regular file", path, info.Mode())
+		}
+		if info.Mode().Perm() != 0o644 {
+			t.Errorf("%s mode = %v, want 0644", path, info.Mode().Perm())
+		}
+	}
+}

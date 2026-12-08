@@ -47,33 +47,57 @@ Run Nitpick inside a git repository:
 ./nitpick
 ```
 
-Pick one of three sources:
+Pick one of four sources:
 
 - Working tree, staged and unstaged changes against `HEAD`
 - Staged changes only
 - A ref against `HEAD`, such as `main`
+- A GitHub pull request, by number or URL with `--pr`
 
 The review screen has three panes: files on the left, the diff in the middle, and comments for the current file on the right.
 
 ### Keys
 
+An uppercase letter means Shift plus that letter.
+
 | Key | Action |
 | --- | --- |
 | `j` / `k` | Move between diff lines |
+| `J` / `K` | Move between comments in the current file |
+| `g` / `G` | Jump to the first or last diff line |
 | `ctrl+d` / `ctrl+u` | Move half a screen down or up |
 | `ctrl+f` / `ctrl+b` | Move a full screen down or up |
-| `g` / `G` | Jump to the first or last diff line |
 | `n` / `p` | Next or previous file |
 | `N` | Jump to the next unresolved thread (wraps around) |
+| `/` | Start a diff search; in the session picker, start or extend the title or ID filter |
+| `w` | Toggle word-level diff |
+| `S` | Toggle side-by-side diff |
+| `t` | Toggle watch mode, which polls for diff changes |
+| `m` | Mark or unmark the current file as reviewed |
+| `I` | Toggle the info strip |
 | `c` | Add a comment on the current line |
+| `R` | Start or end a range comment |
+| `F` | Add a comment on the whole file |
 | `e` | Edit the comment on the current line |
+| `E` | Edit a comment in an external editor |
+| `ctrl+t` | Insert a saved comment template (in the editor) |
+| `ctrl+r` | Insert a suggestion block (in the editor) |
+| `ctrl+e` | Cycle the comment type (in the editor) |
+| `ctrl+s` | Submit a comment (in the editor) |
+| `r` | Reply to the current thread |
+| `v` | Resolve or reopen the current thread |
+| `V` | Resolve all threads after confirmation |
 | `d` | Delete the comment on the current line |
+| `D` | List and switch saved drafts |
+| `a` | Open the file actions menu (stage, unstage, or discard a file) |
 | `s` | Send comments to an agent session |
 | `P` | Publish unresolved threads to the PR (PR source only) |
-| `enter` | Open the full file for the selected file; submit a comment |
-| `ctrl+t` | Insert a saved comment template (in the editor) |
-| `esc` | Leave file view, close the template picker, or cancel a comment |
-| `q` | Quit |
+| `X` | Export the saved draft to Markdown and a patch |
+| `C` | Copy the formatted prompt to the clipboard |
+| `enter` | Open the full file for the selected file. Submit a comment or confirm a selection |
+| `esc` | Leave file view, close the template picker, or clear a search or filter. Cancel a comment or the send confirmation before delivery |
+| `?` | Show the key help overlay |
+| `q` | Quit. `ctrl+c` quits immediately |
 
 Comments can reuse built-in snippets with `ctrl+t`: `j`/`k` choose a template, `enter` inserts it at the cursor, and `esc` returns to typing. Templates live in `internal/review`; drafts keep the same JSON format.
 
@@ -88,6 +112,7 @@ A comment made in file view stores its source line so the delivered prompt still
 ## Send comments
 
 Press `s` to open one session list with sessions from every detected agent, each marked with that agent's Nerd Font icon. The highlighted session determines both the agent and the conversation to resume; Nitpick formats the comments with the file, line number, and a short diff snippet, then runs that agent in print mode against the chosen session.
+Built-in agent CLIs receive the review prompt as an argument, so another local user can read it from the process list. Use a private machine, or a plugin whose `send` command reads the prompt from stdin, when the review is sensitive.
 
 The first entry in the session list is **New session**. It starts a fresh conversation instead of resuming one. Type in the session picker to filter the list by title or session ID; `enter` sends to the highlighted match and `esc` clears the filter. If discovery finds no sessions, press `i` in the session picker to type or paste a session ID directly.
 Each detected agent has its own **New session** entry, which starts a fresh conversation instead of resuming one. Press `i` to type or paste a session ID directly for the agent of the highlighted row.
@@ -127,13 +152,18 @@ GitHub only accepts inline comments on lines that appear in the PR diff. A threa
 
 | Flag | Meaning |
 | --- | --- |
-| `--source working-tree\|staged\|ref` | Skip the source picker |
+| `--source working-tree\|staged\|ref\|pr` | Skip the source picker |
+| `--pr <number\|url>` | Review a GitHub PR. Implies PR source even when the config sets another default source, and conflicts with an explicit `--source` |
 | `--ref <ref>` | Ref to compare with `HEAD` when `--source=ref`, default `main` |
 | `--review <path>` | Where to save the draft, default `<repo>/.nitpick/review.json` |
 | `--dry-run` | Preview the prompt without sending it |
+| `--log-file <path>` | Write structured JSON-lines diagnostics to `<path>` |
+| `--export <dir>` | Write `export.md` and `export.patch` into `<dir>` and exit |
+| `--config <path>` | TOML config file; defaults to the user config directory |
 | `--add-plugin <src>` | Install an agent plugin from a local git repository or HTTPS URL |
 | `--list-plugins` | List installed plugins |
 | `--remove-plugin <id>` | Remove an installed plugin |
+| `--version` | Print version, commit and build date and exit |
 
 ## Drafts
 

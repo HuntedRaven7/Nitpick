@@ -3,6 +3,7 @@ package diffx
 
 import (
 	"bufio"
+	"strconv"
 	"strings"
 )
 
@@ -220,13 +221,14 @@ func (d Diff) SnippetRange(file string, start, end, pad int) []DiffLine {
 
 func hunkStarts(header string) (oldNo, newNo int) {
 	fields := strings.Fields(header)
-	for _, field := range fields {
-		switch {
-		case strings.HasPrefix(field, "-"):
-			parseStartNumber(field[1:], &oldNo)
-		case strings.HasPrefix(field, "+"):
-			parseStartNumber(field[1:], &newNo)
-		}
+	if len(fields) < 3 {
+		return 0, 0
+	}
+	if strings.HasPrefix(fields[1], "-") {
+		parseStartNumber(fields[1][1:], &oldNo)
+	}
+	if strings.HasPrefix(fields[2], "+") {
+		parseStartNumber(fields[2][1:], &newNo)
 	}
 	return oldNo, newNo
 }
@@ -245,22 +247,44 @@ func parseStartNumber(s string, n *int) {
 	*n = v
 }
 
-func stripPath(s string) string {
+func decodeGitPath(s string) string {
 	if i := strings.IndexByte(s, '\t'); i >= 0 {
 		s = s[:i]
+	}
+	if strings.HasPrefix(s, `"`) {
+		if p, err := strconv.Unquote(s); err == nil {
+			return p
+		}
 	}
 	return s
 }
 
 func stripPrefixedPath(s, prefix string) string {
-	return strings.TrimPrefix(stripPath(s), prefix)
+	return strings.TrimPrefix(decodeGitPath(s), prefix)
+}
+
+func quotedEnd(s string) int {
+	for i := 1; i < len(s); i++ {
+		switch s[i] {
+		case '\\':
+			i++
+		case '"':
+			return i + 1
+		}
+	}
+	return len(s)
 }
 
 func newPathFromGitHeader(line string) string {
 	rest := strings.TrimPrefix(line, "diff --git ")
-	i := strings.Index(rest, " b/")
-	if i < 0 {
-		return ""
+	if strings.HasPrefix(rest, `"`) {
+		rest = strings.TrimLeft(rest[quotedEnd(rest):], " ")
+	} else {
+		i := strings.Index(rest, " b/")
+		if i < 0 {
+			return ""
+		}
+		rest = rest[i+3:]
 	}
-	return strings.TrimPrefix(rest[i+3:], "b/")
+	return strings.TrimPrefix(decodeGitPath(rest), "b/")
 }
