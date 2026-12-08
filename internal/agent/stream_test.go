@@ -141,7 +141,7 @@ func TestSendStreamCommands(t *testing.T) {
 		"--yes-always --restore-chat-history --chat-history-file .aider.chat.history.md --message explain this",
 		"threads continue ses_42 -x",
 		"run --session ses_42 explain this",
-		"--print --session-id ses_42 --stdin-prompt-stream",
+		"--print --session-id ses_42 --stdin-prompt-stream --output-format stream-json",
 		"--print --resume ses_42 explain this",
 	}
 	if len(got) != len(want) {

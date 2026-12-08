@@ -86,7 +86,7 @@ func rooArgs(sessionID string) []string {
 	if sessionID != "" {
 		args = append(args, "--session-id", sessionID)
 	}
-	return append(args, "--stdin-prompt-stream")
+	return append(args, "--stdin-prompt-stream", "--output-format", "stream-json")
 }
 
 // rooStdinPrompt wraps the prompt in the NDJSON start command Roo reads.

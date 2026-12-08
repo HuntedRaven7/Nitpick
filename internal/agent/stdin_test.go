@@ -23,7 +23,7 @@ var stdinHarnesses = []struct {
 	{"cline", Cline{}, []string{"--id ses_42"}},
 	{"gemini", Gemini{}, []string{"--resume ses_42", "--approval-mode auto_edit"}},
 	{"amp", Amp{}, []string{"threads continue ses_42", "-x"}},
-	{"roo", Roo{}, []string{"--session-id ses_42", "--stdin-prompt-stream"}},
+	{"roo", Roo{}, []string{"--session-id ses_42", "--stdin-prompt-stream", "--output-format stream-json"}},
 }
 
 func installPromptFakes(t *testing.T, bin string) {

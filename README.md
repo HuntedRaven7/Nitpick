@@ -133,7 +133,7 @@ Nitpick detects agents by looking for their binaries on `PATH`. Sessions come fr
 | `gemini` | `~/.gemini/tmp/<project>/chats/*.json` or `*.jsonl` | `gemini --approval-mode auto_edit --resume <id>` | stdin |
 | `amp` | `~/.local/share/amp/threads/*.json` | `amp threads continue <id> -x` | stdin |
 | `kilo` | `kilo session list --format json --all` | `kilo run --session <id> <prompt>` | argv |
-| `roo` | `~/.vscode-mock/global-storage/tasks/<id>/history_item.json` | `roo --print --session-id <id> --stdin-prompt-stream` | stdin (NDJSON) |
+| `roo` | `~/.vscode-mock/global-storage/tasks/<id>/history_item.json` | `roo --print --session-id <id> --stdin-prompt-stream --output-format stream-json` | stdin (NDJSON) |
 | `windsurf` | `~/.codeium/windsurf/cascade/*.pb` | `windsurf --print --resume <id> <prompt>` | argv |
 | `aider` | `.aider.chat.history.md` | `aider --yes-always --restore-chat-history --chat-history-file .aider.chat.history.md --message <prompt>` | argv |
 | `continue` | `~/.continue/sessions/*.json` | `cn -p --fork <id> <prompt>` | argv |
