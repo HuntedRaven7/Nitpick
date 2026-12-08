@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func installPromptFileFakes(t *testing.T, bin, help string) {
@@ -207,4 +208,50 @@ func TestCursorLegacyKeepsPromptInArgv(t *testing.T) {
 			}
 		})
 	}
+}
+
+func assertCursorLegacyArgs(t *testing.T, argsLog string) {
+	t.Helper()
+	data, err := os.ReadFile(argsLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Join([]string{"-p", "--resume", "ses_42", promptSentinel}, "\n")
+	if got := strings.TrimSpace(string(data)); got != want {
+		t.Errorf("args = %q, want %q", got, want)
+	}
+}
+
+func TestCursorHelpProbeHasTimeout(t *testing.T) {
+	bin := t.TempDir()
+	argsLog := filepath.Join(bin, "args.log")
+	script := "#!/bin/sh\nif [ \"$1\" = \"--help\" ]; then sleep 6; fi\nprintf '%s\\n' \"$*\" >> " + argsLog + "\n"
+	if err := os.WriteFile(filepath.Join(bin, "cursor-agent"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	start := time.Now()
+	if err := (Cursor{}).Send(context.Background(), t.TempDir(), "ses_42", promptSentinel); err != nil {
+		t.Fatal(err)
+	}
+	if elapsed := time.Since(start); elapsed > 4*time.Second {
+		t.Fatalf("Send took %v, want a bounded help probe", elapsed)
+	}
+	assertCursorLegacyArgs(t, argsLog)
+}
+
+func TestCursorHelpProbeRequiresExactFlag(t *testing.T) {
+	bin := t.TempDir()
+	argsLog := filepath.Join(bin, "args.log")
+	script := "#!/bin/sh\nif [ \"$1\" = \"--help\" ]; then printf '%s\\n' '--prompt-file-alias x--prompt-file --prompt-file=<path>'; exit 0; fi\nprintf '%s\\n' \"$*\" >> " + argsLog + "\n"
+	if err := os.WriteFile(filepath.Join(bin, "cursor-agent"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	if err := (Cursor{}).Send(context.Background(), t.TempDir(), "ses_42", promptSentinel); err != nil {
+		t.Fatal(err)
+	}
+	assertCursorLegacyArgs(t, argsLog)
 }
