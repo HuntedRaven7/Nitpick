@@ -142,8 +142,8 @@ Binary files "a/logo\303\251.png" and "b/logo\303\251.png" differ
 
 func TestParseHunkHeadingWithSectionText(t *testing.T) {
 	oldNo, newNo := hunkStarts("@@ -4,5 +4,5 @@ # - Section")
-	if oldNo != 4 || newNo != 5 {
-		t.Errorf("hunkStarts(custom heading) = %d, %d, want 4, 5", oldNo, newNo)
+	if oldNo != 4 || newNo != 4 {
+		t.Errorf("hunkStarts(custom heading) = %d, %d, want 4, 4", oldNo, newNo)
 	}
 	oldNo, newNo = hunkStarts("@@ -12,3 +20,7 @@ func example()")
 	if oldNo != 12 || newNo != 20 {
