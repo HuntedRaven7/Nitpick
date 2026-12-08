@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -216,8 +217,8 @@ func assertCursorLegacyArgs(t *testing.T, argsLog string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := strings.Join([]string{"-p", "--resume", "ses_42", promptSentinel}, "\n")
-	if got := strings.TrimSpace(string(data)); got != want {
+	want := []string{"-p", "--resume", "ses_42", promptSentinel}
+	if got := strings.Fields(string(data)); !reflect.DeepEqual(got, want) {
 		t.Errorf("args = %q, want %q", got, want)
 	}
 }

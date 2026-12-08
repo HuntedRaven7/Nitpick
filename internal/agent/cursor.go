@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // Cursor discovers sessions in Cursor's local transcript store. CLIs that
@@ -124,8 +125,36 @@ func cursorSupportsPromptFile() bool {
 	if err != nil {
 		return false
 	}
-	out, _ := exec.Command(bin, "--help").CombinedOutput()
-	return strings.Contains(string(out), "--prompt-file")
+	f, err := os.CreateTemp("", "nitpick-cursor-help-*")
+	if err != nil {
+		return false
+	}
+	path := f.Name()
+	defer os.Remove(path)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	// A file, not a pipe, keeps a child from holding output open after timeout.
+	cmd := exec.CommandContext(ctx, bin, "--help")
+	cmd.Stdout = f
+	cmd.Stderr = f
+	if err := cmd.Run(); err != nil {
+		f.Close()
+		return false
+	}
+	if err := f.Close(); err != nil {
+		return false
+	}
+	out, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	for _, field := range strings.Fields(string(out)) {
+		if strings.Trim(field, " \t\r\n,:[](){}") == "--prompt-file" {
+			return true
+		}
+	}
+	return false
 }
 
 func (Cursor) Send(ctx context.Context, repoRoot, sessionID, prompt string) error {
