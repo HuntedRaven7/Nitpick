@@ -421,3 +421,187 @@ func TestReplyAndResolveFlow(t *testing.T) {
 		t.Fatal("thread not reopened")
 	}
 }
+
+func pressShift(m *model, upper rune) *model {
+	lower := []rune(strings.ToLower(string(upper)))[0]
+	return send(m, tea.KeyPressMsg{Code: lower, Mod: tea.ModShift, Text: string(upper)})
+}
+
+func TestShiftedPrintableKeysReachTextInputs(t *testing.T) {
+	m := helpTestModel(t)
+	m.screen, m.source = screenRef, gitx.PR
+	m = pressShift(m, 'X')
+	if m.refBuf != "X" {
+		t.Fatalf("PR ref = %q, want X", m.refBuf)
+	}
+
+	m = helpTestModel(t)
+	m.screen = screenSessionID
+	m = pressShift(m, 'Q')
+	if m.sessionIDBuf != "Q" {
+		t.Fatalf("session ID = %q, want Q", m.sessionIDBuf)
+	}
+
+	m = helpTestModel(t)
+	m.screen = screenDraftName
+	m = pressShift(m, 'Z')
+	if m.draftNameBuf != "Z" {
+		t.Fatalf("draft name = %q, want Z", m.draftNameBuf)
+	}
+
+	m = helpTestModel(t)
+	m = press(m, '/')
+	m = pressShift(m, 'Y')
+	if m.searchBuf != "Y" {
+		t.Fatalf("search = %q, want Y", m.searchBuf)
+	}
+
+	m = sessionPicker(t, agent.Session{ID: "ses_1", Title: "fix auth bug"})
+	m = pressShift(m, 'F')
+	if m.sessionFilter != "F" {
+		t.Fatalf("session filter = %q, want F", m.sessionFilter)
+	}
+
+	m = helpTestModel(t)
+	m = pressShift(m, 'Y')
+	if m.fileFilter != "Y" {
+		t.Fatalf("file filter = %q, want Y", m.fileFilter)
+	}
+}
+
+func TestBlankPRSelectorStaysBlank(t *testing.T) {
+	m := helpTestModel(t)
+	m.screen, m.source = screenRef, gitx.PR
+	m = send(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.refBuf != "" {
+		t.Fatalf("PR selector = %q, want blank for the current branch", m.refBuf)
+	}
+
+	m = helpTestModel(t)
+	m.screen, m.source = screenRef, gitx.Ref
+	m = send(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.refBuf != "main" {
+		t.Fatalf("ref selector = %q, want main", m.refBuf)
+	}
+}
+
+func TestFileViewFooterDoesNotAdvertiseOpenFile(t *testing.T) {
+	m := helpTestModel(t)
+	m.fileView = true
+	if strings.Contains(m.footerHints(), "enter open file") {
+		t.Fatalf("file-view footer advertises enter open file: %s", m.footerHints())
+	}
+
+	m.fileView = false
+	if !strings.Contains(m.footerHints(), "enter open file") {
+		t.Fatalf("diff footer lost enter open file: %s", m.footerHints())
+	}
+}
+
+func TestToggleResolveReportsNewState(t *testing.T) {
+	m := helpTestModel(t)
+	m.review.Add(review.NewComment("a.txt", 2, "toggle me"))
+	m.lineIdx = 1
+
+	m = press(m, 'v')
+	if !m.review.Comments[0].Resolved || m.status != "thread resolved" {
+		t.Fatalf("resolved = %v, status = %q", m.review.Comments[0].Resolved, m.status)
+	}
+	m = press(m, 'v')
+	if m.review.Comments[0].Resolved || m.status != "thread reopened" {
+		t.Fatalf("resolved = %v, status = %q after toggle back", m.review.Comments[0].Resolved, m.status)
+	}
+}
+
+func TestBeginSendWithoutUnresolvedThreads(t *testing.T) {
+	m := helpTestModel(t)
+	m = press(m, 's')
+	if m.screen != screenReview || m.loading {
+		t.Fatalf("screen = %v, loading = %v; send started with no threads", m.screen, m.loading)
+	}
+	if !strings.Contains(m.status, "no unresolved comments to send") {
+		t.Fatalf("status = %q", m.status)
+	}
+}
+
+func TestSessionLoadEmptyAndFailed(t *testing.T) {
+	m := helpTestModel(t)
+	m = press(m, 's')
+	m = send(m, sessionsLoadedMsg{})
+	if m.screen != screenSession || !strings.Contains(m.status, "no sessions found") {
+		t.Fatalf("empty load: screen = %v, status = %q", m.screen, m.status)
+	}
+
+	m = send(m, sessionsLoadedMsg{err: fmt.Errorf("session discovery failed")})
+	if m.screen != screenReview || m.status != "session discovery failed" {
+		t.Fatalf("failed load: screen = %v, status = %q", m.screen, m.status)
+	}
+}
+
+func TestDeletedAndBinaryFileViews(t *testing.T) {
+	m := New(t.TempDir(), filepath.Join(t.TempDir(), "review.json"), review.Review{}, false, gitx.WorkingTree, "")
+	m = send(m, diffLoadedMsg{diff: diffx.Parse(uiSampleDiff)})
+	m = send(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.fileView || !strings.Contains(m.status, "cannot open a.txt") {
+		t.Fatalf("deleted file: fileView = %v, status = %q", m.fileView, m.status)
+	}
+
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "logo.png"), []byte{0, 1, 255}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m = New(root, filepath.Join(root, "review.json"), review.Review{}, false, gitx.WorkingTree, "")
+	m = send(m, diffLoadedMsg{diff: diffx.Parse("diff --git a/logo.png b/logo.png\nBinary files a/logo.png and b/logo.png differ\n")})
+	if !m.diff.Files[0].Binary {
+		t.Fatal("test diff was not parsed as binary")
+	}
+	m = send(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.fileView || !strings.Contains(m.status, "binary") {
+		t.Fatalf("binary file: fileView = %v, status = %q", m.fileView, m.status)
+	}
+}
+
+func TestCleanWorktreeKeysReportNoTargets(t *testing.T) {
+	m := New(t.TempDir(), filepath.Join(t.TempDir(), "review.json"), review.Review{}, false, gitx.WorkingTree, "")
+	m = send(m, diffLoadedMsg{diff: diffx.Parse("")})
+
+	m = press(m, 's')
+	if !strings.Contains(m.status, "no unresolved comments to send") {
+		t.Fatalf("s status = %q", m.status)
+	}
+	m = pressShift(m, 'X')
+	if !strings.Contains(m.status, "no unresolved comments to export") {
+		t.Fatalf("X status = %q", m.status)
+	}
+	m = press(m, 'a')
+	if m.status != "no file selected" || m.screen != screenReview {
+		t.Fatalf("a status = %q, screen = %v", m.status, m.screen)
+	}
+}
+
+func TestCancelInFlightDeliveryKeepsThreadsUnresolved(t *testing.T) {
+	m := streamingModel(t, "#!/bin/sh\nprintf 'working line\\n'\nexec sleep 20\n")
+	m.review.Add(review.NewComment("a.txt", 2, "still open"))
+	m, cmd := pickAndConfirm(t, m)
+	started, ok := cmd().(sendStartedMsg)
+	if !ok || started.err != nil {
+		t.Fatalf("start = %#v", started)
+	}
+	m, cmd = sendWithCmd(m, started)
+	if _, ok := cmd().(streamLineMsg); !ok {
+		t.Fatal("slow agent did not stream a line")
+	}
+	m, _ = sendWithCmd(m, streamLineMsg{line: "working line\n"})
+
+	m, _ = sendWithCmd(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.screen != screenReview || m.status != "send cancelled" || m.stream != nil {
+		t.Fatalf("after esc: screen = %v, status = %q, stream = %v", m.screen, m.status, m.stream)
+	}
+	m, _ = sendWithCmd(m, streamDoneMsg{})
+	if m.screen != screenReview || m.status != "send cancelled" {
+		t.Fatalf("late stream done changed the screen: %v / %q", m.screen, m.status)
+	}
+	if len(review.Unresolved(m.review)) != 1 {
+		t.Fatalf("cancelled delivery resolved threads: %+v", m.review.Comments)
+	}
+}

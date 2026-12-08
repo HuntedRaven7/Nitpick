@@ -143,3 +143,33 @@ func TestConfirmKeyDispatchesOnce(t *testing.T) {
 		})
 	}
 }
+
+func TestManualSessionIDWarningDoesNotBlockSend(t *testing.T) {
+	fakeAgentsOnPath(t, "claude")
+	root := t.TempDir()
+	var saved review.Review
+	saved.Add(review.NewComment("a.txt", 2, "manual warning"))
+	m := New(root, filepath.Join(root, "review.json"), saved, false, gitx.WorkingTree, "")
+	m = send(m, diffLoadedMsg{diff: diffx.Parse(uiSampleDiff)})
+	m = press(m, 's')
+	m.width, m.height = 100, 30
+	m.resize()
+	m = send(m, sessionsLoadedMsg{sessions: []agent.Session{{ID: "claude-1", Title: "Fix parser", AgentID: "claude"}}})
+	m = press(m, 'i')
+	for _, r := range "manual-42" {
+		m = press(m, r)
+	}
+	m = send(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.screen != screenConfirmSend {
+		t.Fatalf("screen = %v, want confirmation", m.screen)
+	}
+	view := m.render()
+	if !strings.Contains(view, "not among discovered") || !strings.Contains(view, "manual-42") {
+		t.Fatalf("confirm view missing manual-session warning:\n%s", view)
+	}
+
+	m, cmd := sendWithCmd(m, tea.KeyPressMsg{Code: 'y', Text: "y"})
+	if cmd == nil || m.screen != screenSending {
+		t.Fatalf("warning blocked delivery: cmd = %v, screen = %v", cmd, m.screen)
+	}
+}

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -76,6 +77,18 @@ func pressWithCmd(m *model, key rune) (*model, tea.Cmd) {
 	return sendWithCmd(m, tea.KeyPressMsg{Code: key, Text: string(key)})
 }
 
+func confirmPublish(t *testing.T, m *model) (*model, tea.Cmd) {
+	t.Helper()
+	m, cmd := pressWithCmd(m, 'P')
+	if cmd != nil {
+		t.Fatal("P dispatched a publish before confirmation")
+	}
+	if m.screen == screenReview {
+		t.Fatal("P did not open a confirmation screen")
+	}
+	return pressWithCmd(m, 'y')
+}
+
 func TestPublishPostsUnresolvedThreadsAndKeepsDraft(t *testing.T) {
 	_, apiArgs, apiStdin := stubPublishGH(t, "exit 0")
 	r := publishReview()
@@ -85,9 +98,9 @@ func TestPublishPostsUnresolvedThreadsAndKeepsDraft(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	m, cmd := pressWithCmd(m, 'P')
+	m, cmd := confirmPublish(t, m)
 	if cmd == nil {
-		t.Fatal("P did not start a publish command")
+		t.Fatal("confirmation did not start a publish command")
 	}
 	m = send(m, cmd())
 	if m.screen != screenReview || m.loading || m.publishErr != nil {
@@ -126,9 +139,9 @@ func TestPublishPostsUnresolvedThreadsAndKeepsDraft(t *testing.T) {
 func TestPublishFailureSurfacesInStatus(t *testing.T) {
 	_, apiArgs, _ := stubPublishGH(t, "echo 'not authorized' >&2; exit 1")
 	m := publishTestModel(t, gitx.PR, "14", false, publishReview())
-	m, cmd := pressWithCmd(m, 'P')
+	m, cmd := confirmPublish(t, m)
 	if cmd == nil {
-		t.Fatal("P did not start a publish command")
+		t.Fatal("confirmation did not start a publish command")
 	}
 	m = send(m, cmd())
 	if m.publishErr == nil || !strings.Contains(m.status, "not authorized") {
@@ -204,5 +217,79 @@ func TestPublishWithoutUnresolvedComments(t *testing.T) {
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Fatalf("gh was called with no unresolved comments: %v", err)
 		}
+	}
+}
+
+func TestPublishConfirmationNeverPostsOnAccidentalP(t *testing.T) {
+	viewArgs, apiArgs, _ := stubPublishGH(t, "exit 0")
+	m := publishTestModel(t, gitx.PR, "14", false, publishReview())
+	m, cmd := pressWithCmd(m, 'P')
+	if cmd != nil {
+		t.Fatal("accidental P returned a publish command")
+	}
+	if m.screen == screenReview || m.loading {
+		t.Fatalf("screen = %v, loading = %v; expected confirmation", m.screen, m.loading)
+	}
+	if !strings.Contains(m.status, "confirm") || !strings.Contains(m.footerHints(), "y/enter publish") {
+		t.Fatalf("status = %q, hints = %q", m.status, m.footerHints())
+	}
+	for _, path := range []string{viewArgs, apiArgs} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("gh was called before confirmation: %v", err)
+		}
+	}
+
+	m, cmd = sendWithCmd(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if cmd != nil || m.screen != screenReview || m.status != "publish cancelled" {
+		t.Fatalf("cancel: cmd = %v, screen = %v, status = %q", cmd, m.screen, m.status)
+	}
+	if _, err := os.Stat(apiArgs); !os.IsNotExist(err) {
+		t.Fatalf("cancelled publish called gh: %v", err)
+	}
+}
+
+func TestPublishRequestCoversFileRangeAndTaggedThreads(t *testing.T) {
+	_, apiArgs, apiStdin := stubPublishGH(t, "exit 0")
+	r := review.Review{}
+	r.Add(review.NewFileComment("a.txt", "file-level note"))
+	ranged := review.NewRangeComment("a.txt", 2, 4, "range note")
+	ranged.Type = "style"
+	r.Add(ranged)
+	tagged := review.NewComment("a.txt", 5, "tagged note")
+	tagged.Type = "security"
+	r.Add(tagged)
+
+	m := publishTestModel(t, gitx.PR, "14", false, r)
+	m, cmd := confirmPublish(t, m)
+	m = send(m, cmd())
+	if m.publishErr != nil {
+		t.Fatal(m.publishErr)
+	}
+	if publishFile(t, apiArgs) == "" {
+		t.Fatal("gh api was not called")
+	}
+	var payload struct {
+		Body     string `json:"body"`
+		Comments []struct {
+			Path      string `json:"path"`
+			Line      int    `json:"line"`
+			StartLine int    `json:"start_line"`
+			Body      string `json:"body"`
+		} `json:"comments"`
+	}
+	if err := json.Unmarshal([]byte(publishFile(t, apiStdin)), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(payload.Body, "file-level note") {
+		t.Errorf("review body missing file-level thread: %q", payload.Body)
+	}
+	if len(payload.Comments) != 2 {
+		t.Fatalf("inline comments = %d, want 2: %s", len(payload.Comments), publishFile(t, apiStdin))
+	}
+	if payload.Comments[0].StartLine != 2 || payload.Comments[0].Line != 4 || payload.Comments[0].Body != "[style] range note" {
+		t.Errorf("range comment = %+v", payload.Comments[0])
+	}
+	if payload.Comments[1].Line != 5 || payload.Comments[1].Body != "[security] tagged note" {
+		t.Errorf("tagged comment = %+v", payload.Comments[1])
 	}
 }

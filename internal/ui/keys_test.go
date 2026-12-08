@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/HuntedRaven7/nitpick/internal/agent"
 	"github.com/HuntedRaven7/nitpick/internal/config"
 )
 
@@ -87,5 +88,26 @@ func TestSetKeysReportsConflictWithoutApplying(t *testing.T) {
 	}
 	if m.keys.Key(config.ActionSend) != "s" {
 		t.Fatalf("conflicting bindings changed send to %q", m.keys.Key(config.ActionSend))
+	}
+}
+
+func TestConfiguredMoveKeyDrivesPickerLists(t *testing.T) {
+	m := keyTestModel(t, map[string]string{config.ActionMoveDown: "x"})
+	m.screen = screenSource
+	m = send(m, tea.KeyPressMsg{Code: 'x', Text: "x"})
+	if m.sourceList.Index() != 1 {
+		t.Fatalf("source picker index = %d, want 1 after the configured move key", m.sourceList.Index())
+	}
+
+	m = keyTestModel(t, map[string]string{config.ActionMoveDown: "x"})
+	m.sessions = []agent.Session{{ID: "ses_1", Title: "first"}, {ID: "ses_2", Title: "second"}}
+	m.buildSessionItems()
+	m.screen = screenSession
+	m = send(m, tea.KeyPressMsg{Code: 'x', Text: "x"})
+	if m.sessionList.Index() != 1 {
+		t.Fatalf("session picker index = %d, want 1 after the configured move key", m.sessionList.Index())
+	}
+	if m.sessionFilter != "" {
+		t.Fatalf("configured move key started a filter: %q", m.sessionFilter)
 	}
 }
