@@ -130,3 +130,22 @@ func TestLoadRejectsUnknownIconSet(t *testing.T) {
 		t.Fatal("expected an error for an unknown icon set")
 	}
 }
+
+func TestApplySessionDirForAdditionalAgents(t *testing.T) {
+	for _, tc := range []struct{ id, env string }{
+		{"amp", "NITPICK_AMP_SESSION_DIR"},
+		{"roo", "NITPICK_ROO_SESSION_DIR"},
+		{"windsurf", "NITPICK_WINDSURF_SESSION_DIR"},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			t.Setenv(tc.env, "")
+			c := Config{Agents: map[string]AgentOptions{
+				tc.id: {SessionDir: "/tmp/" + tc.id},
+			}}
+			c.Apply()
+			if got := os.Getenv(tc.env); got != "/tmp/"+tc.id {
+				t.Errorf("%s = %q, want %q", tc.env, got, "/tmp/"+tc.id)
+			}
+		})
+	}
+}
