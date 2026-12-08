@@ -105,3 +105,53 @@ func TestSnippetIncludesNeighbours(t *testing.T) {
 		t.Errorf("middle line = %d, want 3", got[1].NewNo)
 	}
 }
+
+func TestParseQuotedPaths(t *testing.T) {
+	d := Parse(`diff --git "a/caf\303\251.txt" "b/caf\303\251.txt"
+index 489ce0f..3e5126c 100644
+--- "a/caf\303\251.txt"
++++ "b/caf\303\251.txt"
+@@ -1 +1 @@
+-old
++new
+diff --git a/plain.txt b/plain.txt
+--- a/plain.txt
++++ b/plain.txt
+@@ -1 +1 @@
+-old
++new
+diff --git a/file with spaces.txt b/file with spaces.txt
+--- a/file with spaces.txt	
++++ b/file with spaces.txt	
+@@ -1 +1 @@
+-old
++new
+diff --git "a/logo\303\251.png" "b/logo\303\251.png"
+Binary files "a/logo\303\251.png" and "b/logo\303\251.png" differ
+`)
+	want := []string{"café.txt", "plain.txt", "file with spaces.txt", "logoé.png"}
+	if len(d.Files) != len(want) {
+		t.Fatalf("got %d files, want %d", len(d.Files), len(want))
+	}
+	for i, path := range want {
+		if d.Files[i].Path != path {
+			t.Errorf("file %d path = %q, want %q", i, d.Files[i].Path, path)
+		}
+	}
+}
+
+func TestParseHunkHeadingWithSectionText(t *testing.T) {
+	oldNo, newNo := hunkStarts("@@ -4,5 +4,5 @@ # - Section")
+	if oldNo != 4 || newNo != 5 {
+		t.Errorf("hunkStarts(custom heading) = %d, %d, want 4, 5", oldNo, newNo)
+	}
+	oldNo, newNo = hunkStarts("@@ -12,3 +20,7 @@ func example()")
+	if oldNo != 12 || newNo != 20 {
+		t.Errorf("hunkStarts(normal heading) = %d, %d, want 12, 20", oldNo, newNo)
+	}
+	d := Parse("@@ -4,5 +4,5 @@ # - Section\n context\n+added\n")
+	lines := d.Files[0].Hunks[0].Lines
+	if lines[0].OldNo != 4 || lines[0].NewNo != 4 || lines[1].NewNo != 5 {
+		t.Errorf("parsed line numbers = %+v, %+v, want context 4/4 and added 5", lines[0], lines[1])
+	}
+}
