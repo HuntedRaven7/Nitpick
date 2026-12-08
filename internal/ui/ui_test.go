@@ -588,16 +588,17 @@ func TestCancelInFlightDeliveryKeepsThreadsUnresolved(t *testing.T) {
 		t.Fatalf("start = %#v", started)
 	}
 	m, cmd = sendWithCmd(m, started)
-	if _, ok := cmd().(streamLineMsg); !ok {
+	line, ok := cmd().(streamLineMsg)
+	if !ok {
 		t.Fatal("slow agent did not stream a line")
 	}
-	m, _ = sendWithCmd(m, streamLineMsg{line: "working line\n"})
+	m, _ = sendWithCmd(m, line)
 
 	m, _ = sendWithCmd(m, tea.KeyPressMsg{Code: tea.KeyEscape})
 	if m.screen != screenReview || m.status != "send cancelled" || m.stream != nil {
 		t.Fatalf("after esc: screen = %v, status = %q, stream = %v", m.screen, m.status, m.stream)
 	}
-	m, _ = sendWithCmd(m, streamDoneMsg{})
+	m, _ = sendWithCmd(m, streamDoneMsg{seq: started.seq})
 	if m.screen != screenReview || m.status != "send cancelled" {
 		t.Fatalf("late stream done changed the screen: %v / %q", m.screen, m.status)
 	}
@@ -636,7 +637,7 @@ func TestStaleDeliveryMessagesDoNotAffectNewDelivery(t *testing.T) {
 	m, cmd = sendWithCmd(m, current)
 
 	m, _ = sendWithCmd(m, stale)
-	m, _ = sendWithCmd(m, streamDoneMsg{})
+	m, _ = sendWithCmd(m, streamDoneMsg{seq: stale.seq})
 	if m.screen != screenSending || m.status != "streaming from opencode…" {
 		t.Fatalf("stale message took over second delivery: screen = %v, status = %q", m.screen, m.status)
 	}

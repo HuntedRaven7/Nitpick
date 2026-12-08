@@ -108,7 +108,10 @@ type sendStartedMsg struct {
 	seq    int
 }
 
-type streamLineMsg struct{ line string }
+type streamLineMsg struct {
+	line string
+	seq  int
+}
 
 type streamDoneMsg struct {
 	err error
@@ -412,7 +415,7 @@ func readLineCmd(s *agent.Stream, seq int) tea.Cmd {
 			_ = s.Close()
 			return streamDoneMsg{err: err, seq: seq}
 		}
-		return streamLineMsg{line: line}
+		return streamLineMsg{line: line, seq: seq}
 	}
 }
 

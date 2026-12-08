@@ -122,7 +122,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, readLineCmd(m.stream, msg.seq)
 
 	case streamLineMsg:
-		if m.stream == nil || m.screen != screenSending {
+		if m.stream == nil || m.screen != screenSending || msg.seq != m.sendSeq {
 			return m, nil
 		}
 		m.streamOutput += msg.line
