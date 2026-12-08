@@ -19,10 +19,16 @@ if [ "$1" = "--help" ]; then
   exit 0
 fi
 printf '%s\n' "$@" >> "$NITPICK_TEST_ARGS_LOG"
+if [ -n "$NITPICK_TEST_STATUS_LOG" ]; then
+  git -C "$NITPICK_TEST_ROOT" status --porcelain > "$NITPICK_TEST_STATUS_LOG"
+fi
 prev=''
 for arg in "$@"; do
   if [ "$prev" = "--message-file" ] || [ "$prev" = "--prompt-file" ]; then
     cp "$arg" "$NITPICK_TEST_FILE_LOG"
+  fi
+  if [ "$prev" = "--add-dir" ] && [ -n "$NITPICK_TEST_STATUS_LOG" ]; then
+    stat -c '%a' "$arg" >> "$NITPICK_TEST_STATUS_LOG"
   fi
   if [ -n "$NITPICK_TEST_PROMPT_PREFIX" ]; then
     case "$arg" in
@@ -30,6 +36,9 @@ for arg in "$@"; do
         p=${arg#"$NITPICK_TEST_PROMPT_PREFIX"}
         p=${p%"$NITPICK_TEST_PROMPT_SUFFIX"}
         cp "$p" "$NITPICK_TEST_FILE_LOG"
+        if [ -n "$NITPICK_TEST_STATUS_LOG" ]; then
+          stat -c '%a' "$p" >> "$NITPICK_TEST_STATUS_LOG"
+        fi
         ;;
     esac
   fi
@@ -241,6 +250,14 @@ func TestCursorLegacyUsesPromptDirOutsideRepo(t *testing.T) {
 			t.Setenv("NITPICK_TEST_STDIN_LOG", stdinLog)
 			t.Setenv("NITPICK_TEST_PROMPT_PREFIX", legacyInstructionPrefix)
 			t.Setenv("NITPICK_TEST_PROMPT_SUFFIX", legacyInstructionSuffix)
+			tmpdir := filepath.Join(root, "tmpdir")
+			if err := os.Mkdir(tmpdir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			statusLog := filepath.Join(bin, "status.log")
+			t.Setenv("TMPDIR", tmpdir)
+			t.Setenv("NITPICK_TEST_ROOT", root)
+			t.Setenv("NITPICK_TEST_STATUS_LOG", statusLog)
 
 			var stream *Stream
 			if mode == "Send" {
@@ -258,6 +275,24 @@ func TestCursorLegacyUsesPromptDirOutsideRepo(t *testing.T) {
 				}
 			}
 			dir, path := legacyCursorArgs(t, argsLog, root)
+			t.Logf("TMPDIR=%s, --add-dir=%s, prompt=%s", tmpdir, dir, path)
+			status, err := os.ReadFile(statusLog)
+			if err != nil {
+				t.Fatal(err)
+			}
+			observed := strings.Split(strings.TrimSuffix(string(status), "\n"), "\n")
+			if len(observed) < 2 {
+				t.Fatalf("in-delivery status log = %q, want clean status plus modes", status)
+			}
+			if dirty := observed[:len(observed)-2]; len(dirty) != 0 {
+				t.Errorf("git status during delivery = %q, want empty", dirty)
+			}
+			if got := observed[len(observed)-2]; got != "700" {
+				t.Errorf("prompt dir mode during delivery = %q, want 700", got)
+			}
+			if got := observed[len(observed)-1]; got != "600" {
+				t.Errorf("prompt file mode during delivery = %q, want 600", got)
+			}
 			delivered, err := os.ReadFile(fileLog)
 			if err != nil {
 				t.Fatal(err)

@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -123,18 +124,62 @@ func cursorLegacyArgs(sessionID, dir, promptPath string) []string {
 
 // cursorLegacyPromptFile keeps the prompt outside the working tree so an agent
 // does not mistake it for part of the review. os.MkdirTemp uses mode 0700.
-func cursorLegacyPromptFile(prompt string) (string, func(), error) {
-	dir, err := os.MkdirTemp("", "nitpick-cursor-*")
+// A TMPDIR inside the repository is rejected and retried outside it.
+func cursorLegacyPromptFile(repoRoot, prompt string) (string, func(), error) {
+	rootAbs, err := filepath.Abs(repoRoot)
 	if err != nil {
 		return "", nil, err
 	}
-	cleanup := func() { _ = os.RemoveAll(dir) }
-	path, _, err := writePromptFile(dir, prompt)
+	rootAbs, err = filepath.EvalSymlinks(rootAbs)
 	if err != nil {
-		cleanup()
 		return "", nil, err
 	}
-	return path, cleanup, nil
+
+	base := ""
+	retried := false
+	for {
+		dir, err := os.MkdirTemp(base, "nitpick-cursor-*")
+		if err != nil {
+			if retried {
+				return "", nil, fmt.Errorf("no writable prompt directory outside %s: %w", rootAbs, err)
+			}
+			retried = true
+			base = filepath.Dir(rootAbs)
+			continue
+		}
+		cleanup := func() { _ = os.RemoveAll(dir) }
+		dirAbs, err := filepath.Abs(dir)
+		if err != nil {
+			cleanup()
+			return "", nil, err
+		}
+		dirAbs, err = filepath.EvalSymlinks(dirAbs)
+		if err != nil {
+			cleanup()
+			return "", nil, err
+		}
+		rel, err := filepath.Rel(rootAbs, dirAbs)
+		if err != nil {
+			cleanup()
+			return "", nil, err
+		}
+		inside := rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+		if inside {
+			cleanup()
+			if retried {
+				return "", nil, fmt.Errorf("prompt directory %s is inside repository %s", dirAbs, rootAbs)
+			}
+			retried = true
+			base = filepath.Dir(rootAbs)
+			continue
+		}
+		path, _, err := writePromptFile(dirAbs, prompt)
+		if err != nil {
+			cleanup()
+			return "", nil, err
+		}
+		return path, cleanup, nil
+	}
 }
 
 func cursorSupportsPromptFile() bool {
@@ -176,7 +221,7 @@ func cursorSupportsPromptFile() bool {
 
 func (Cursor) Send(ctx context.Context, repoRoot, sessionID, prompt string) error {
 	if !cursorSupportsPromptFile() {
-		path, cleanup, err := cursorLegacyPromptFile(prompt)
+		path, cleanup, err := cursorLegacyPromptFile(repoRoot, prompt)
 		if err != nil {
 			return err
 		}
@@ -195,7 +240,7 @@ func (Cursor) Send(ctx context.Context, repoRoot, sessionID, prompt string) erro
 
 func (Cursor) SendStream(ctx context.Context, repoRoot, sessionID, prompt string) (*Stream, error) {
 	if !cursorSupportsPromptFile() {
-		path, cleanup, err := cursorLegacyPromptFile(prompt)
+		path, cleanup, err := cursorLegacyPromptFile(repoRoot, prompt)
 		if err != nil {
 			return nil, err
 		}
