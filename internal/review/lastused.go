@@ -47,5 +47,5 @@ func SaveLastUsed(root, agentID, sessionID string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(LastUsedPath(root), append(data, '\n'), 0o600)
+	return writeFileAtomic(LastUsedPath(root), append(data, '\n'), 0o600)
 }
