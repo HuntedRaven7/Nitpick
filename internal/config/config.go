@@ -128,6 +128,7 @@ func (c Config) Validate() error {
 
 var sessionDirVars = map[string]string{
 	"aider":    "NITPICK_AIDER_CHAT_HISTORY_FILE",
+	"amp":      "NITPICK_AMP_SESSION_DIR",
 	"claude":   "NITPICK_CLAUDE_PROJECTS_DIR",
 	"codex":    "NITPICK_CODEX_SESSIONS_DIR",
 	"continue": "NITPICK_CONTINUE_SESSIONS_DIR",
@@ -135,6 +136,8 @@ var sessionDirVars = map[string]string{
 	"cursor":   "NITPICK_CURSOR_PROJECTS_DIR",
 	"gemini":   "NITPICK_GEMINI_SESSIONS_DIR",
 	"pi":       "NITPICK_PI_SESSION_DIR",
+	"roo":      "NITPICK_ROO_SESSION_DIR",
+	"windsurf": "NITPICK_WINDSURF_SESSION_DIR",
 }
 
 // Apply exports agent overrides as env vars for the existing adapters. An

@@ -109,7 +109,7 @@ func geminiSessionsIn(base, repoRoot string) ([]Session, error) {
 			if updated.IsZero() {
 				updated = fileTime(path)
 			}
-			sessions = append(sessions, Session{ID: id, Title: title, Directory: repoRoot, UpdatedAt: updated})
+			sessions = append(sessions, Session{ID: id, Title: sanitizeTitle(title), Directory: repoRoot, UpdatedAt: updated})
 		}
 	}
 	sortSessions(sessions)

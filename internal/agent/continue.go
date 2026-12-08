@@ -107,7 +107,7 @@ func continueSessionsIn(base, repoRoot string) ([]Session, error) {
 		if updated.IsZero() {
 			updated = fileTime(path)
 		}
-		sessions = append(sessions, Session{ID: id, Title: title, Directory: cwd, UpdatedAt: updated})
+		sessions = append(sessions, Session{ID: id, Title: sanitizeTitle(title), Directory: cwd, UpdatedAt: updated})
 	}
 	sortSessions(sessions)
 	return sessions, nil

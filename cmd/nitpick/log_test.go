@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -55,5 +57,37 @@ func TestDiagnosticsWithoutFileIsNoop(t *testing.T) {
 	}
 	if _, err := openDiagnostics("/nonexistent-dir/nitpick.log"); err == nil {
 		t.Fatal("expected an error for an unopenable log path")
+	}
+}
+
+func TestDiagnosticsRedactsURLUserinfoAndIsPrivate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "nitpick.log")
+	d, err := openDiagnostics(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f, ok := d.w.(*os.File); ok {
+		defer f.Close()
+	}
+	url := "https://user:token@example.com/private.git"
+	d.log("info", "plugin", map[string]any{"add": url})
+	d.log("error", "fatal", map[string]any{"error": "clone failed: " + url})
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "user:token@") || strings.Contains(string(data), "token") {
+		t.Fatalf("credentials reached the log:\n%s", data)
+	}
+	if !strings.Contains(string(data), "https://redacted@example.com/private.git") {
+		t.Errorf("log lost the redacted URL:\n%s", data)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o600 {
+		t.Errorf("log mode = %04o, want 0600", perm)
 	}
 }

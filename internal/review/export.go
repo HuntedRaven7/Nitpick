@@ -17,6 +17,29 @@ func exportPaths(dir string) (markdown, patch string) {
 	return filepath.Join(dir, "export.md"), filepath.Join(dir, "export.patch")
 }
 
+// writeFileAtomic replaces a file through a temporary file in the same
+// directory. A symlink at path is replaced instead of followed.
+func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".nitpick-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if err := tmp.Chmod(perm); err != nil {
+		tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpName, path)
+}
+
 // Export writes the unresolved threads to the markdown and patch-style export
 // files. Resolved threads are excluded, and neither the review nor its draft
 // is modified.
@@ -32,10 +55,10 @@ func ExportTo(dir string, r Review) (markdown, patch string, err error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", "", err
 	}
-	if err := os.WriteFile(markdown, []byte(ExportMarkdown(r)), 0o644); err != nil {
+	if err := writeFileAtomic(markdown, []byte(ExportMarkdown(r)), 0o644); err != nil {
 		return "", "", err
 	}
-	if err := os.WriteFile(patch, []byte(ExportPatch(r)), 0o644); err != nil {
+	if err := writeFileAtomic(patch, []byte(ExportPatch(r)), 0o644); err != nil {
 		return "", "", err
 	}
 	return markdown, patch, nil

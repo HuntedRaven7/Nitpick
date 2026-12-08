@@ -9,6 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/HuntedRaven7/nitpick/internal/config"
+	"github.com/HuntedRaven7/nitpick/internal/gitx"
 )
 
 func testFlagSet() *flag.FlagSet {
@@ -178,5 +181,57 @@ func TestSubcommandConfig(t *testing.T) {
 	}
 	if _, err := subcommandConfig("doctor", []string{"--help"}, "/default.toml"); !errors.Is(err, flag.ErrHelp) {
 		t.Fatalf("help error = %v, want flag.ErrHelp", err)
+	}
+}
+
+func TestEffectiveSourceResolvesPRWithConfigDefault(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		args         []string
+		defaults     config.Defaults
+		wantSource   gitx.Source
+		wantSelector string
+		wantErr      string
+	}{
+		{
+			name:         "config default yields to explicit PR",
+			args:         []string{"--pr=123"},
+			defaults:     config.Defaults{Source: "working-tree"},
+			wantSource:   gitx.PR,
+			wantSelector: "123",
+		},
+		{
+			name:     "explicit source conflicts with PR",
+			args:     []string{"--source=staged", "--pr=123"},
+			defaults: config.Defaults{Source: "working-tree"},
+			wantErr:  "--pr cannot be combined with --source=staged",
+		},
+		{
+			name:       "config default applies without PR",
+			defaults:   config.Defaults{Source: "staged"},
+			wantSource: gitx.Staged,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fs := flag.NewFlagSet("nitpick", flag.ContinueOnError)
+			fs.SetOutput(io.Discard)
+			flags := registerFlags(fs)
+			if err := fs.Parse(tc.args); err != nil {
+				t.Fatal(err)
+			}
+			source, selector, err := effectiveSource(fs, tc.defaults, flags)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("err = %v, want %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if source != tc.wantSource || selector != tc.wantSelector {
+				t.Errorf("source = %q, selector = %q, want %q, %q", source, selector, tc.wantSource, tc.wantSelector)
+			}
+		})
 	}
 }

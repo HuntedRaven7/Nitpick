@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -80,6 +81,13 @@ func TestRooDetectAndSend(t *testing.T) {
 	stream, err := (Roo{}).SendStream(context.Background(), root, "task-1", "streamed")
 	if err != nil {
 		t.Fatal(err)
+	}
+	for {
+		if _, err := stream.ReadLine(); err == io.EOF {
+			break
+		} else if err != nil {
+			t.Fatal(err)
+		}
 	}
 	stream.Close()
 
