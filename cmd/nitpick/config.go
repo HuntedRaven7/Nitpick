@@ -75,6 +75,7 @@ func runConfigCheck(path string, fs *flag.FlagSet, w io.Writer) error {
 		setting{"remember_last_used", strconv.FormatBool(cfg.RememberLastUsed), source("", cfg.RememberLastUsed)},
 		setting{"favorites", strings.Join(cfg.Favorites, ", "), source("", len(cfg.Favorites) > 0)},
 		setting{"templates", strconv.Itoa(len(cfg.Templates)), source("", len(cfg.Templates) > 0)},
+		setting{"comment_types", strconv.Itoa(len(cfg.CommentTypes)), source("", len(cfg.CommentTypes) > 0)},
 	)
 
 	actions := make([]string, 0, len(keys))

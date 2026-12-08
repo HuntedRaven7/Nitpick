@@ -200,6 +200,7 @@ func main() {
 		templates = append(templates, review.Template{Label: t.Label, Body: t.Body})
 	}
 	m.SetTemplates(templates)
+	m.SetCommentTypes(cfg.CommentTypes)
 	m.SetEditor(cfg.Editor)
 
 	p := tea.NewProgram(m)

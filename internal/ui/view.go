@@ -24,6 +24,7 @@ var (
 	deletedStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("203"))
 	selectedStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("15")).Background(lipgloss.Color("238")).Bold(true)
 	commentStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
+	rangeStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("214")).Background(lipgloss.Color("236"))
 	paneStyle     = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1)
 )
 
@@ -170,12 +171,12 @@ func (m model) footerHints() string {
 			if m.templateOpen {
 				hints = k(config.ActionMoveDown) + "/" + k(config.ActionMoveUp) + " choose template · enter insert · esc back to editor"
 			} else {
-				hints = "type comment · " + k(config.ActionTemplates) + " templates · " + k(config.ActionSubmit) + " submit · esc cancel"
+				hints = "type comment · " + k(config.ActionTemplates) + " templates · " + k(config.ActionSuggestion) + " suggestion · " + k(config.ActionCommentType) + " type · " + k(config.ActionSubmit) + " submit · esc cancel"
 			}
 		} else if m.fileView {
 			hints = k(config.ActionMoveDown) + "/" + k(config.ActionMoveUp) + " file lines · " + k(config.ActionWatch) + " watch · " + k(config.ActionCommentDown) + "/" + k(config.ActionCommentUp) + " or wheel scroll comments · enter open file · esc back to diff · " +
 				k(config.ActionNextFile) + "/" + k(config.ActionPrevFile) + " files · type / + path to filter · esc clear · " +
-				k(config.ActionNextUnresolved) + " next unresolved · " + k(config.ActionAddComment) + " comment · " + k(config.ActionReply) + " reply · " +
+				k(config.ActionNextUnresolved) + " next unresolved · " + k(config.ActionAddComment) + " comment · " + k(config.ActionRangeComment) + " range · " + k(config.ActionFileComment) + " file comment · " + k(config.ActionReply) + " reply · " +
 				k(config.ActionToggleResolve) + " resolve · " + k(config.ActionResolveAll) + " resolve all · " + k(config.ActionEditComment) + " edit · " +
 				k(config.ActionDeleteComment) + " delete · " + k(config.ActionFileActions) + " actions · " + k(config.ActionEditor) + " editor · " + k(config.ActionExport) + " export · " + k(config.ActionClipboard) + " copy · " + k(config.ActionDrafts) + " drafts · " +
 				k(config.ActionSend) + " send" + publishHint + " · " + k(config.ActionQuit) + " quit"
@@ -184,7 +185,7 @@ func (m model) footerHints() string {
 				k(config.ActionCommentDown) + "/" + k(config.ActionCommentUp) + " or wheel scroll comments · enter open file · " +
 				kp(config.ActionHalfPageDown, config.ActionHalfPageUp) + " half page · " + k(config.ActionGoTop) + "/" + k(config.ActionGoBottom) + " top/bottom · " +
 				k(config.ActionNextFile) + "/" + k(config.ActionPrevFile) + " files · type / + path to filter · esc clear · " +
-				k(config.ActionNextUnresolved) + " next unresolved · " + k(config.ActionAddComment) + " comment · " + k(config.ActionReply) + " reply · " +
+				k(config.ActionNextUnresolved) + " next unresolved · " + k(config.ActionAddComment) + " comment · " + k(config.ActionRangeComment) + " range · " + k(config.ActionFileComment) + " file comment · " + k(config.ActionReply) + " reply · " +
 				k(config.ActionToggleResolve) + " resolve · " + k(config.ActionResolveAll) + " resolve all · " + k(config.ActionEditComment) + " edit · " +
 				k(config.ActionDeleteComment) + " delete · " + k(config.ActionFileActions) + " actions · " + k(config.ActionEditor) + " editor · " + k(config.ActionExport) + " export · " + k(config.ActionClipboard) + " copy · " + k(config.ActionDrafts) + " drafts · " +
 				k(config.ActionSend) + " send" + publishHint + " · " + k(config.ActionQuit) + " quit"
@@ -425,6 +426,19 @@ type commentBlock struct {
 	lines   []string
 }
 
+// commentType resolves a stored tag id to its configured label and color.
+func (m *model) commentType(id string) (string, lipgloss.Style, bool) {
+	if strings.TrimSpace(id) == "" {
+		return "", commentStyle, false
+	}
+	for _, t := range m.commentTypes {
+		if t.ID == id {
+			return t.Label, lipgloss.NewStyle().Foreground(lipgloss.Color(t.Color)), true
+		}
+	}
+	return id, commentStyle, true
+}
+
 func (m *model) commentBlocks() []commentBlock {
 	f, ok := m.currentFile()
 	if !ok {
@@ -442,9 +456,21 @@ func (m *model) commentBlocks() []commentBlock {
 			state = " ✓ resolved"
 		}
 		marker := threadMarker([]review.Comment{c})
+		loc := fmt.Sprintf("L%d", c.Line)
+		switch {
+		case c.Line == 0:
+			loc = "FILE"
+		case c.EndLine > c.Line:
+			loc = fmt.Sprintf("L%d-%d", c.Line, c.EndLine)
+		}
+		head := commentStyle.Render(loc)
+		if label, style, ok := m.commentType(c.Type); ok {
+			head += " " + style.Render(label)
+		}
+		body := c.Body
 		block := commentBlock{comment: c, lines: []string{
-			fmt.Sprintf("%s %s%s", commentStyle.Render(fmt.Sprintf("L%d", c.Line)), accentStyle.Render(c.File), state),
-			bodyStyle.Render(truncate(c.Body, 30)) + marker,
+			fmt.Sprintf("%s %s%s", head, accentStyle.Render(c.File), state),
+			bodyStyle.Render(truncate(body, 30)) + marker,
 		}}
 		for _, reply := range c.Replies {
 			block.lines = append(block.lines, "   "+dimStyle.Render("↳ "+truncate(reply.Body, 26)))
@@ -509,10 +535,14 @@ func (m model) helpOverlay() string {
 }
 
 func (m model) editorOverlay() string {
-	lines := []string{
-		titleStyle.Render(fmt.Sprintf("Comment on %s:%d", m.editFile, m.editLine)),
-		m.editor.View(),
+	anchor := review.Comment{File: m.editFile, Line: m.editLine, EndLine: m.editEnd}.Anchor()
+	title := "Comment on " + anchor
+	if m.editType != "" {
+		if label, style, ok := (&m).commentType(m.editType); ok {
+			title += " · " + style.Render(label)
+		}
 	}
+	lines := []string{titleStyle.Render(title), m.editor.View()}
 	if m.templateOpen {
 		templates := m.templates
 		lines = append(lines, dimStyle.Render(m.key(config.ActionMoveDown)+"/"+m.key(config.ActionMoveUp)+" choose · enter insert · esc back"))
@@ -526,7 +556,7 @@ func (m model) editorOverlay() string {
 			lines = append(lines, label)
 		}
 	}
-	lines = append(lines, dimStyle.Render("enter submit · esc cancel"))
+	lines = append(lines, dimStyle.Render("enter submit · esc cancel · "+m.key(config.ActionSuggestion)+" suggestion · "+m.key(config.ActionCommentType)+" type"))
 	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left, lines...))
 	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
 }
@@ -610,9 +640,25 @@ func (m *model) setDiffContent() {
 				rendered = append(rendered, renderDiffLine(l, i == m.lineIdx, marker, m.width/3))
 			}
 		}
+		if lo, hi, active := m.rangeBounds(f.Path); active && l.NewNo >= lo && l.NewNo <= hi {
+			rendered[len(rendered)-1] += " " + rangeStyle.Render("▐ range")
+		}
 	}
 	m.vp.SetContent(strings.Join(rendered, "\n"))
 	m.ensureVisible()
+}
+
+// rangeBounds returns the inclusive new-file lines spanned by the active
+// visual range selection on a file.
+func (m *model) rangeBounds(file string) (int, int, bool) {
+	if m.rangeStart == 0 || m.rangeFile != file {
+		return 0, 0, false
+	}
+	current := m.currentLineNo()
+	if current == 0 {
+		return 0, 0, false
+	}
+	return min(m.rangeStart, current), max(m.rangeStart, current), true
 }
 
 func styleText(s string, selected bool) string {
@@ -642,6 +688,9 @@ func (m *model) setFileContent() {
 			body = gutter + ansi.Truncate(body, max(12, m.width/3), "…")
 			if marker := threadMarker(m.review.At(f.Path, no)); marker != "" {
 				body += " " + marker
+			}
+			if lo, hi, active := m.rangeBounds(f.Path); active && no >= lo && no <= hi {
+				body += " " + rangeStyle.Render("▐ range")
 			}
 			rendered = append(rendered, body)
 		}

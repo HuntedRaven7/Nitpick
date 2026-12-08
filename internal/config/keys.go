@@ -24,7 +24,11 @@ const (
 	ActionNextFile       = "next_file"
 	ActionPrevFile       = "prev_file"
 	ActionAddComment     = "add_comment"
+	ActionRangeComment   = "range_comment"
+	ActionFileComment    = "file_comment"
 	ActionEditComment    = "edit_comment"
+	ActionSuggestion     = "suggestion"
+	ActionCommentType    = "comment_type"
 	ActionReply          = "reply"
 	ActionToggleResolve  = "toggle_resolve"
 	ActionResolveAll     = "resolve_all"
@@ -68,7 +72,11 @@ var keySpecs = map[string]keySpec{
 	ActionNextFile:       {key: "n", aliases: []string{"right"}},
 	ActionPrevFile:       {key: "p", aliases: []string{"left"}},
 	ActionAddComment:     {key: "c"},
+	ActionRangeComment:   {key: "shift+c"},
+	ActionFileComment:    {key: "shift+f"},
 	ActionEditComment:    {key: "e"},
+	ActionSuggestion:     {key: "ctrl+r"},
+	ActionCommentType:    {key: "ctrl+e"},
 	ActionReply:          {key: "r"},
 	ActionToggleResolve:  {key: "v"},
 	ActionResolveAll:     {key: "shift+v"},
