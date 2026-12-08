@@ -454,6 +454,13 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 			m.refreshView()
 		}
 		return m, nil
+	case m.keys.IsKey(config.ActionSideBySide, key):
+		if !m.fileView {
+			m.sideBySide = !m.sideBySide
+			m.status = map[bool]string{true: "side-by-side diff", false: "unified diff"}[m.sideBySide]
+			m.refreshView()
+		}
+		return m, nil
 	case m.keys.IsKey(config.ActionWatch, key):
 		m.watch = !m.watch
 		m.watchSeq++
@@ -514,6 +521,8 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 		return m, m.beginPublish()
 	case m.keys.IsKey(config.ActionExport, key):
 		return m, m.beginExport()
+	case m.keys.IsKey(config.ActionClipboard, key):
+		return m, m.beginClipboardExport()
 	}
 	var cmd tea.Cmd
 	m.vp, cmd = m.vp.Update(msg)
@@ -1082,6 +1091,8 @@ func (m *model) ensureVisible() {
 	idx := m.lineIdx
 	if m.fileView {
 		idx = m.fileLineIdx
+	} else if m.sideBySide && m.lineIdx >= 0 && m.lineIdx < len(m.diffRowForLine) && m.diffRowForLine[m.lineIdx] >= 0 {
+		idx = m.diffRowForLine[m.lineIdx]
 	}
 	m.vp.EnsureVisible(idx, 0, 0)
 }
@@ -1520,6 +1531,29 @@ func (m *model) beginExport() tea.Cmd {
 		return nil
 	}
 	m.status = fmt.Sprintf("exported %d comment(s) to %s and %s", len(threads), filepath.Base(mdPath), filepath.Base(patchPath))
+	return nil
+}
+
+// beginClipboardExport copies the same numbered markdown as the file export.
+// When no platform clipboard tool works, it falls back to the export files so
+// the review is never lost and the status says where it went.
+func (m *model) beginClipboardExport() tea.Cmd {
+	threads := review.Unresolved(m.review)
+	if len(threads) == 0 {
+		m.status = "no unresolved comments to export"
+		return nil
+	}
+	tool, err := copyToClipboard(review.ExportMarkdown(m.review))
+	if err == nil {
+		m.status = fmt.Sprintf("copied %d comment(s) to clipboard via %s", len(threads), tool)
+		return nil
+	}
+	mdPath, _, err := review.Export(m.repoRoot, m.review)
+	if err != nil {
+		m.status = fmt.Sprintf("could not copy or export review: %v", err)
+		return nil
+	}
+	m.status = fmt.Sprintf("clipboard unavailable; exported %d comment(s) to %s", len(threads), filepath.Base(mdPath))
 	return nil
 }
 

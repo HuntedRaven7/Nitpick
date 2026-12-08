@@ -38,6 +38,8 @@ const (
 	ActionSubmit         = "submit"
 	ActionEditor         = "editor"
 	ActionExport         = "export"
+	ActionClipboard      = "clipboard"
+	ActionSideBySide     = "side_by_side"
 	ActionWatch          = "watch"
 )
 
@@ -80,6 +82,8 @@ var keySpecs = map[string]keySpec{
 	ActionSubmit:         {key: "ctrl+s"},
 	ActionEditor:         {key: "shift+e"},
 	ActionExport:         {key: "shift+x"},
+	ActionClipboard:      {key: "shift+c"},
+	ActionSideBySide:     {key: "shift+s"},
 	ActionWatch:          {key: "t"},
 }
 

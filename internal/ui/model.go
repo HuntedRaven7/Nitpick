@@ -142,9 +142,11 @@ type model struct {
 	lineIdx    int
 	// commentOffset is the first comment-pane line shown when the thread
 	// list is taller than the pane.
-	commentOffset int
-	vp            viewport.Model
-	wordDiff      bool
+	commentOffset  int
+	vp             viewport.Model
+	wordDiff       bool
+	sideBySide     bool
+	diffRowForLine []int
 
 	fileView    bool
 	fileLines   []string
