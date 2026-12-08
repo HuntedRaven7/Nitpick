@@ -8,15 +8,17 @@ target are independent choices; the review itself is local state.
 
 ```
 cmd/nitpick/main.go          flags, repo root, wiring
-internal/gitx/               repo root, diff acquisition (working tree / staged / ref)
+internal/gitx/               repo root, diff acquisition (working tree / staged / ref / PR)
 internal/diffx/              unified-diff parser -> File/Hunk/Line
 internal/review/             Comment, Review, save/load, prompt formatting
-internal/agent/              Harness interface, registry, 5 adapters, session models
+internal/agent/              Harness interface, registry, 14 built-ins + plugins, session models
 internal/ui/                 Bubble Tea model, screens, views, key handling
 ```
 
-`Harness` is implemented five times, so the interface earns its keep. UI depends only
-on the interface; adding a harness is one file plus one registration line.
+`Harness` is implemented by 14 built-in adapters and by installed plugins, so
+the interface earns its keep. UI depends only on the interface. A built-in
+adapter means one file plus one registration line in `agent.All`; a plugin
+needs a manifest and a command that speaks the external protocol.
 
 ## Shape B — one app package with `switch harnessID`
 
@@ -30,7 +32,7 @@ be real, not a switch.
 - One owner per state: `gitx` owns git bytes; `diffx` owns parsed lines; `review` owns
   comments and their persistence; each adapter owns its session format; `ui` owns
   cursors and screen state.
-- One way per task: adding a harness = implement `Harness` + register it.
+- One way per task: adding a built-in means all six `Harness` methods, including `SendStream`, plus one line in `agent.All`; a plugin needs a manifest.
 - Callers know least: `main` wires; `ui` calls interfaces.
 
 ## Data shapes
@@ -45,7 +47,7 @@ type Diff struct { Source string; Files []FileDiff }
 type Comment struct { ID string; File string; Line int; Body string; Created time.Time }
 type Review struct { Comments []Comment }
 
-type Session struct { ID, Title, Directory string; UpdatedAt time.Time }
+type Session struct { ID, Title, Directory, AgentID string; UpdatedAt time.Time }
 type Harness interface {
     ID() string
     Name() string
@@ -53,14 +55,20 @@ type Harness interface {
     Detect() bool          // binary on PATH
     ListSessions(repoRoot string) ([]Session, error)
     Send(ctx context.Context, repoRoot, sessionID, prompt string) error
+    SendStream(ctx context.Context, repoRoot, sessionID, prompt string) (*Stream, error)
 }
 ```
 
 ## UI screens
 
-`source` (working tree / staged / ref vs HEAD) -> `review` (files | diff | comments,
-`c` comment, `d` delete, `n/p` files, `j/k` lines, `s` send) -> `harness` (detected
-agents, icons) -> `session` (that harness's sessions for this repo) -> `sending` -> `done`.
+With more than one worktree, the UI starts on `worktree`. It then moves through
+`source` (working tree, staged, ref, or PR), `ref` when the ref source needs a
+selector, and `review` with its files, diff, and comments panes. From `review`,
+`/` opens `search`, `a` opens `fileAction`, and `D` opens `draft` and
+`draftName`. Sending opens `session`, `sessionID`, `confirmSend`, `sending`,
+then `done`. `resolve`, `confirmResolveAll`, and `confirmDiscard` are
+confirmations reached from `review`. Esc backs out and cancels a confirmation
+before it changes state.
 
 ## Delivery
 
