@@ -108,9 +108,9 @@ func TestKiloDetectAndSend(t *testing.T) {
 	data, _ := os.ReadFile(logFile)
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
 	want := []string{
-		"run --session ses_42 explain this",
-		"run hello",
-		"run --session ses_42 streamed",
+		"run --session ses_42",
+		"run",
+		"run --session ses_42",
 	}
 	if len(lines) != len(want) {
 		t.Fatalf("got %d commands: %q", len(lines), lines)

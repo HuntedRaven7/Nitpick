@@ -14,16 +14,19 @@ const promptSentinel = "PROMPT-SENTINEL-7F3A9C"
 var stdinHarnesses = []struct {
 	id       string
 	h        Harness
-	wantArgs []string
+	wantArgs string
 }{
-	{"claude", Claude{}, []string{"--resume ses_42", "--permission-mode acceptEdits"}},
-	{"codex", Codex{}, []string{"resume ses_42"}},
-	{"pi", Pi{}, []string{"--session ses_42"}},
-	{"copilot", Copilot{}, []string{"--resume=ses_42"}},
-	{"cline", Cline{}, []string{"--id ses_42"}},
-	{"gemini", Gemini{}, []string{"--resume ses_42", "--approval-mode auto_edit"}},
-	{"amp", Amp{}, []string{"threads continue ses_42", "-x"}},
-	{"roo", Roo{}, []string{"--session-id ses_42", "--stdin-prompt-stream", "--output-format stream-json"}},
+	{"claude", Claude{}, "-p --resume ses_42 --permission-mode acceptEdits"},
+	{"codex", Codex{}, "exec resume ses_42 -"},
+	{"pi", Pi{}, "--print --session ses_42"},
+	{"copilot", Copilot{}, "--resume=ses_42"},
+	{"cline", Cline{}, "--id ses_42"},
+	{"gemini", Gemini{}, "--approval-mode auto_edit --resume ses_42"},
+	{"amp", Amp{}, "threads continue ses_42 -x"},
+	{"roo", Roo{}, "--print --session-id ses_42 --stdin-prompt-stream --output-format stream-json"},
+	{"opencode", Opencode{}, "run --session ses_42"},
+	{"kilo", Kilo{}, "run --session ses_42"},
+	{"continue", Continue{}, "--fork ses_42 -p"},
 }
 
 func installPromptFakes(t *testing.T, bin string) {
@@ -85,47 +88,10 @@ func TestPromptDeliveredOnStdin(t *testing.T) {
 				if strings.Contains(string(args), promptSentinel) {
 					t.Errorf("%s %s args = %q, want no prompt", tc.id, mode, args)
 				}
-				for _, want := range tc.wantArgs {
-					if !strings.Contains(string(args), want) {
-						t.Errorf("%s %s args = %q, want %q", tc.id, mode, args, want)
-					}
+				if got := strings.TrimSpace(string(args)); got != tc.wantArgs {
+					t.Errorf("%s %s args = %q, want %q", tc.id, mode, got, tc.wantArgs)
 				}
 			})
 		}
-	}
-}
-
-func TestArgvHarnessesKeepPromptOnCommandLine(t *testing.T) {
-	bin := t.TempDir()
-	installPromptFakes(t, bin)
-	argsLog := filepath.Join(bin, "argv.log")
-	stdinLog := filepath.Join(bin, "argv-stdin.log")
-	t.Setenv("NITPICK_TEST_ARGS_LOG", argsLog)
-	t.Setenv("NITPICK_TEST_STDIN_LOG", stdinLog)
-
-	for _, h := range []Harness{Opencode{}, Cursor{}, Kilo{}, Windsurf{}, Aider{}, Continue{}} {
-		if err := h.Send(context.Background(), t.TempDir(), "ses_42", promptSentinel); err != nil {
-			t.Fatalf("%s.Send: %v", h.ID(), err)
-		}
-	}
-	args, err := os.ReadFile(argsLog)
-	if err != nil {
-		t.Fatal(err)
-	}
-	lines := strings.Split(strings.TrimSpace(string(args)), "\n")
-	if len(lines) != 6 {
-		t.Fatalf("got %d commands: %q", len(lines), lines)
-	}
-	for i, line := range lines {
-		if !strings.Contains(line, promptSentinel) {
-			t.Errorf("command %d = %q, want prompt sentinel", i, line)
-		}
-	}
-	content, err := os.ReadFile(stdinLog)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(content), promptSentinel) {
-		t.Errorf("argv harnesses received prompt on stdin: %q", content)
 	}
 }

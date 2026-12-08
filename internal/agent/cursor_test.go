@@ -68,7 +68,7 @@ func TestCursorDetect(t *testing.T) {
 func TestCursorSendNewSessionOmitsResume(t *testing.T) {
 	bin := t.TempDir()
 	logFile := filepath.Join(bin, "args.log")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + logFile + "\n"
+	script := "#!/bin/sh\nif [ \"$1\" = \"--help\" ]; then printf '%s\\n' '--prompt-file'; exit 0; fi\nprintf '%s\\n' \"$*\" | sed -E 's@[^ ]*nitpick-prompt-[^ ]*@<prompt-file>@g' >> " + logFile + "\n"
 	if err := os.WriteFile(filepath.Join(bin, "cursor-agent"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestCursorSendNewSessionOmitsResume(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.TrimSpace(string(data)); got != "-p hello" {
-		t.Errorf("command = %q, want %q", got, "-p hello")
+	if got := strings.TrimSpace(string(data)); got != "--prompt-file <prompt-file> --yolo" {
+		t.Errorf("command = %q, want %q", got, "--prompt-file <prompt-file> --yolo")
 	}
 }

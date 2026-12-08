@@ -63,7 +63,7 @@ func TestAiderListSessionsWithOverride(t *testing.T) {
 func TestAiderSendCommands(t *testing.T) {
 	bin := t.TempDir()
 	logFile := filepath.Join(bin, "args.log")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + logFile + "\n"
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" | sed -E 's@[^ ]*nitpick-prompt-[^ ]*@<prompt-file>@g' >> " + logFile + "\n"
 	if err := os.WriteFile(filepath.Join(bin, "aider"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -89,8 +89,8 @@ func TestAiderSendCommands(t *testing.T) {
 	}
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
 	want := []string{
-		"--yes-always --chat-history-file .aider.chat.history.md --message explain this",
-		"--yes-always --restore-chat-history --chat-history-file " + custom + " --message fix it",
+		"--yes-always --chat-history-file .aider.chat.history.md --message-file <prompt-file>",
+		"--yes-always --restore-chat-history --chat-history-file " + custom + " --message-file <prompt-file>",
 	}
 	if len(lines) != len(want) {
 		t.Fatalf("got %d commands: %q", len(lines), lines)

@@ -98,7 +98,7 @@ func TestSendStreamCommands(t *testing.T) {
 	bin := t.TempDir()
 	logFile := filepath.Join(bin, "args.log")
 	for _, name := range []string{"opencode", "claude", "codex", "pi", "copilot", "cline", "cn", "cursor-agent", "gemini", "aider", "amp", "kilo", "roo", "windsurf"} {
-		script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + logFile + "\n"
+		script := "#!/bin/sh\nif [ \"$1\" = \"--help\" ]; then printf '%s\\n' '--prompt-file'; exit 0; fi\nprintf '%s\\n' \"$*\" | sed -E 's@[^ ]*nitpick-prompt-[^ ]*@<prompt-file>@g' >> " + logFile + "\n"
 		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -129,20 +129,20 @@ func TestSendStreamCommands(t *testing.T) {
 	}
 	got := strings.Split(strings.TrimSpace(string(data)), "\n")
 	want := []string{
-		"run --session ses_42 explain this",
+		"run --session ses_42",
 		"-p --resume ses_42 --permission-mode acceptEdits",
 		"exec resume ses_42 -",
 		"--print --session ses_42",
 		"--resume=ses_42",
 		"--id ses_42",
-		"-p --fork ses_42 explain this",
-		"-p --resume ses_42 explain this",
+		"--fork ses_42 -p",
+		"--prompt-file <prompt-file> --resume ses_42 --yolo",
 		"--approval-mode auto_edit --resume ses_42",
-		"--yes-always --restore-chat-history --chat-history-file .aider.chat.history.md --message explain this",
+		"--yes-always --restore-chat-history --chat-history-file .aider.chat.history.md --message-file <prompt-file>",
 		"threads continue ses_42 -x",
-		"run --session ses_42 explain this",
+		"run --session ses_42",
 		"--print --session-id ses_42 --stdin-prompt-stream --output-format stream-json",
-		"--print --resume ses_42 explain this",
+		"--print --resume ses_42 --prompt-file <prompt-file>",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %d commands: %q", len(got), got)

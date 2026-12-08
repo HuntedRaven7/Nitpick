@@ -91,7 +91,8 @@ func TestReviewFlowAcrossPackages(t *testing.T) {
 
 	bin := t.TempDir()
 	logFile := filepath.Join(bin, "agent-args.log")
-	writeFile(t, filepath.Join(bin, "opencode"), "#!/bin/sh\nprintf '%s\\n' \"$*\" >> "+logFile+"\n")
+	stdinFile := filepath.Join(bin, "agent-stdin.log")
+	writeFile(t, filepath.Join(bin, "opencode"), "#!/bin/sh\nprintf '%s\\n' \"$*\" >> "+logFile+"\ncat > "+stdinFile+"\n")
 	if err := os.Chmod(filepath.Join(bin, "opencode"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +104,14 @@ func TestReviewFlowAcrossPackages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(args), "--session ses_test") || !strings.Contains(string(args), "why did you add this?") {
-		t.Errorf("delivered args = %q", args)
+	if !strings.Contains(string(args), "--session ses_test") || strings.Contains(string(args), "why did you add this?") {
+		t.Errorf("delivered args = %q, want session flag and no prompt", args)
+	}
+	delivered, err := os.ReadFile(stdinFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(delivered), "why did you add this?") || !strings.Contains(string(delivered), "func added()") {
+		t.Errorf("delivered stdin = %q, want the formatted prompt", delivered)
 	}
 }

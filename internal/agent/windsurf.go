@@ -74,7 +74,7 @@ func windsurfSessionsIn(base, repoRoot string) ([]Session, error) {
 	return sessions, nil
 }
 
-func windsurfArgs(sessionID, prompt string) []string {
+func windsurfArgs(sessionID, promptPath string) []string {
 	bin := windsurfCommand()
 	if bin == "" {
 		bin = "windsurf"
@@ -83,14 +83,29 @@ func windsurfArgs(sessionID, prompt string) []string {
 	if sessionID != "" {
 		args = append(args, "--resume", sessionID)
 	}
-	return append(args, prompt)
+	return append(args, "--prompt-file", promptPath)
 }
 
 func (Windsurf) Send(ctx context.Context, repoRoot, sessionID, prompt string) error {
-	_, err := runHarness(ctx, repoRoot, windsurfArgs(sessionID, prompt)...)
+	path, cleanup, err := writePromptFile(prompt)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	_, err = runHarness(ctx, repoRoot, windsurfArgs(sessionID, path)...)
 	return err
 }
 
 func (Windsurf) SendStream(ctx context.Context, repoRoot, sessionID, prompt string) (*Stream, error) {
-	return runHarnessStream(ctx, repoRoot, windsurfArgs(sessionID, prompt)...)
+	path, cleanup, err := writePromptFile(prompt)
+	if err != nil {
+		return nil, err
+	}
+	stream, err := runHarnessStream(ctx, repoRoot, windsurfArgs(sessionID, path)...)
+	if err != nil {
+		cleanup()
+		return nil, err
+	}
+	stream.cleanup = cleanup
+	return stream, nil
 }

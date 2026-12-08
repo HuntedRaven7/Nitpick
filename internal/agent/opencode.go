@@ -62,21 +62,21 @@ func (Opencode) ListSessions(repoRoot string) ([]Session, error) {
 	return sessions, nil
 }
 
-func opencodeArgs(sessionID, prompt string) []string {
+func opencodeArgs(sessionID string) []string {
 	args := []string{"opencode", "run"}
 	if sessionID != "" {
 		args = append(args, "--session", sessionID)
 	}
-	return append(args, prompt)
+	return args
 }
 
 func (Opencode) Send(ctx context.Context, repoRoot, sessionID, prompt string) error {
-	_, err := runHarness(ctx, repoRoot, opencodeArgs(sessionID, prompt)...)
+	_, err := runHarnessWithStdin(ctx, repoRoot, prompt, opencodeArgs(sessionID)...)
 	return err
 }
 
 func (Opencode) SendStream(ctx context.Context, repoRoot, sessionID, prompt string) (*Stream, error) {
-	return runHarnessStream(ctx, repoRoot, opencodeArgs(sessionID, prompt)...)
+	return runHarnessWithStdinStream(ctx, repoRoot, prompt, opencodeArgs(sessionID)...)
 }
 
 func sortSessions(sessions []Session) {

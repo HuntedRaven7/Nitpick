@@ -9,7 +9,7 @@ import (
 )
 
 // Aider exposes aider's single per-repository chat history as one session and
-// delivers through `aider --message`, restoring that history on resume.
+// delivers through `aider --message-file`, restoring that history on resume.
 type Aider struct{}
 
 // Aider has no session IDs: it keeps one chat per repository.
@@ -70,20 +70,35 @@ func aiderChatTitle(path string) string {
 	return "aider chat"
 }
 
-func aiderArgs(sessionID, prompt string) []string {
+func aiderArgs(sessionID, promptPath string) []string {
 	args := []string{"aider", "--yes-always"}
 	if strings.TrimSpace(sessionID) != "" {
 		args = append(args, "--restore-chat-history")
 	}
-	args = append(args, "--chat-history-file", aiderChatHistoryFile(), "--message", prompt)
+	args = append(args, "--chat-history-file", aiderChatHistoryFile(), "--message-file", promptPath)
 	return args
 }
 
 func (Aider) Send(ctx context.Context, repoRoot, sessionID, prompt string) error {
-	_, err := runHarness(ctx, repoRoot, aiderArgs(sessionID, prompt)...)
+	path, cleanup, err := writePromptFile(prompt)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	_, err = runHarness(ctx, repoRoot, aiderArgs(sessionID, path)...)
 	return err
 }
 
 func (Aider) SendStream(ctx context.Context, repoRoot, sessionID, prompt string) (*Stream, error) {
-	return runHarnessStream(ctx, repoRoot, aiderArgs(sessionID, prompt)...)
+	path, cleanup, err := writePromptFile(prompt)
+	if err != nil {
+		return nil, err
+	}
+	stream, err := runHarnessStream(ctx, repoRoot, aiderArgs(sessionID, path)...)
+	if err != nil {
+		cleanup()
+		return nil, err
+	}
+	stream.cleanup = cleanup
+	return stream, nil
 }
