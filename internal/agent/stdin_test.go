@@ -14,16 +14,19 @@ const promptSentinel = "PROMPT-SENTINEL-7F3A9C"
 var stdinHarnesses = []struct {
 	id       string
 	h        Harness
-	wantArgs []string
+	wantArgs string
 }{
-	{"claude", Claude{}, []string{"--resume ses_42", "--permission-mode acceptEdits"}},
-	{"codex", Codex{}, []string{"resume ses_42"}},
-	{"pi", Pi{}, []string{"--session ses_42"}},
-	{"copilot", Copilot{}, []string{"--resume=ses_42"}},
-	{"cline", Cline{}, []string{"--id ses_42"}},
-	{"gemini", Gemini{}, []string{"--resume ses_42", "--approval-mode auto_edit"}},
-	{"amp", Amp{}, []string{"threads continue ses_42", "-x"}},
-	{"roo", Roo{}, []string{"--session-id ses_42", "--stdin-prompt-stream", "--output-format stream-json"}},
+	{"claude", Claude{}, "-p --resume ses_42 --permission-mode acceptEdits"},
+	{"codex", Codex{}, "exec resume ses_42 -"},
+	{"pi", Pi{}, "--print --session ses_42"},
+	{"copilot", Copilot{}, "--resume=ses_42"},
+	{"cline", Cline{}, "--id ses_42"},
+	{"gemini", Gemini{}, "--approval-mode auto_edit --resume ses_42"},
+	{"amp", Amp{}, "threads continue ses_42 -x"},
+	{"roo", Roo{}, "--print --session-id ses_42 --stdin-prompt-stream --output-format stream-json"},
+	{"opencode", Opencode{}, "run --session ses_42"},
+	{"kilo", Kilo{}, "run --session ses_42"},
+	{"continue", Continue{}, "--fork ses_42 -p"},
 }
 
 func installPromptFakes(t *testing.T, bin string) {
@@ -85,10 +88,8 @@ func TestPromptDeliveredOnStdin(t *testing.T) {
 				if strings.Contains(string(args), promptSentinel) {
 					t.Errorf("%s %s args = %q, want no prompt", tc.id, mode, args)
 				}
-				for _, want := range tc.wantArgs {
-					if !strings.Contains(string(args), want) {
-						t.Errorf("%s %s args = %q, want %q", tc.id, mode, args, want)
-					}
+				if got := strings.TrimSpace(string(args)); got != tc.wantArgs {
+					t.Errorf("%s %s args = %q, want %q", tc.id, mode, got, tc.wantArgs)
 				}
 			})
 		}
