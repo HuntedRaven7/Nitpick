@@ -69,7 +69,8 @@ func pairSideBySide(lines []diffx.DiffLine) []sideRow {
 func renderSideBySide(lines []diffx.DiffLine, path string, r review.Review, selected int, width int, highlights [][]bool) ([]string, []int) {
 	rows := pairSideBySide(lines)
 	// Two gutters, the divider, and a marker must fit the center pane.
-	contentWidth := max(1, (width-23)/2)
+	// Seven columns is the smallest readable half; a marker needs the spare.
+	contentWidth := max(7, (width-23)/2)
 	cellWidth := 9 + contentWidth
 	rowOfLine := make([]int, len(lines))
 	for i := range rowOfLine {
@@ -133,6 +134,6 @@ func renderSideCell(row sideRow, old bool, selected int, width int, highlights [
 		changed = highlights[idx]
 	}
 	prefix := fmt.Sprintf("%s %s │ ", sign, num)
-	content := truncate(l.Content, max(12, width))
+	content := truncate(l.Content, width)
 	return styleSegment(prefix, base, isSelected) + wordSegments(content, changed, base, isSelected)
 }
