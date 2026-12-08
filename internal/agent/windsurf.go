@@ -87,7 +87,7 @@ func windsurfArgs(sessionID, promptPath string) []string {
 }
 
 func (Windsurf) Send(ctx context.Context, repoRoot, sessionID, prompt string) error {
-	path, cleanup, err := writePromptFile(prompt)
+	path, cleanup, err := writePromptFile(os.TempDir(), prompt)
 	if err != nil {
 		return err
 	}
@@ -97,7 +97,7 @@ func (Windsurf) Send(ctx context.Context, repoRoot, sessionID, prompt string) er
 }
 
 func (Windsurf) SendStream(ctx context.Context, repoRoot, sessionID, prompt string) (*Stream, error) {
-	path, cleanup, err := writePromptFile(prompt)
+	path, cleanup, err := writePromptFile(os.TempDir(), prompt)
 	if err != nil {
 		return nil, err
 	}

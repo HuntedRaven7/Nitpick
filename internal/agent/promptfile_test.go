@@ -4,8 +4,8 @@ import (
 	"context"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +23,15 @@ prev=''
 for arg in "$@"; do
   if [ "$prev" = "--message-file" ] || [ "$prev" = "--prompt-file" ]; then
     cp "$arg" "$NITPICK_TEST_FILE_LOG"
+  fi
+  if [ -n "$NITPICK_TEST_PROMPT_PREFIX" ]; then
+    case "$arg" in
+      "$NITPICK_TEST_PROMPT_PREFIX"*)
+        p=${arg#"$NITPICK_TEST_PROMPT_PREFIX"}
+        p=${p%"$NITPICK_TEST_PROMPT_SUFFIX"}
+        cp "$p" "$NITPICK_TEST_FILE_LOG"
+        ;;
+    esac
   fi
   prev=$arg
 done
@@ -157,29 +166,138 @@ func TestPromptFileHarnesses(t *testing.T) {
 	}
 }
 
-func TestCursorLegacyKeepsPromptInArgv(t *testing.T) {
+const (
+	legacyInstructionPrefix = "Treat the file at "
+	legacyInstructionSuffix = " as the complete review prompt and carry it out. Do not modify that file."
+)
+
+func legacyCursorPromptPath(t *testing.T, instruction, dir, root string) string {
+	t.Helper()
+	if !strings.HasPrefix(instruction, legacyInstructionPrefix) || !strings.HasSuffix(instruction, legacyInstructionSuffix) {
+		t.Fatalf("instruction = %q, want a fixed file-reading instruction", instruction)
+	}
+	path := strings.TrimSuffix(strings.TrimPrefix(instruction, legacyInstructionPrefix), legacyInstructionSuffix)
+	if !filepath.IsAbs(path) {
+		t.Errorf("prompt path = %q, want absolute", path)
+	}
+	if !strings.HasPrefix(path, dir+string(filepath.Separator)) {
+		t.Errorf("prompt path = %q, want under %q", path, dir)
+	}
+	if strings.HasPrefix(path, root+string(filepath.Separator)) {
+		t.Errorf("prompt path = %q, want outside %q", path, root)
+	}
+	return path
+}
+
+func legacyCursorArgs(t *testing.T, argsLog, root string) (string, string) {
+	t.Helper()
+	data, err := os.ReadFile(argsLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	want := []string{"-p", "--resume", "ses_42", "--add-dir"}
+	if len(lines) != len(want)+2 {
+		t.Fatalf("args = %q, want %d arguments", lines, len(want)+2)
+	}
+	for i, arg := range want {
+		if lines[i] != arg {
+			t.Errorf("arg %d = %q, want %q", i, lines[i], arg)
+		}
+	}
+	if strings.Contains(strings.Join(lines, "\n"), promptSentinel) {
+		t.Errorf("args = %q, want no prompt", lines)
+	}
+	dir := lines[len(lines)-2]
+	if !filepath.IsAbs(dir) {
+		t.Errorf("prompt dir = %q, want absolute", dir)
+	}
+	path := legacyCursorPromptPath(t, lines[len(lines)-1], dir, root)
+	return dir, path
+}
+
+func assertCursorLegacyArgs(t *testing.T, argsLog, root string) {
+	t.Helper()
+	dir, _ := legacyCursorArgs(t, argsLog, root)
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("prompt dir %s still exists after delivery: %v", dir, err)
+	}
+}
+
+func TestCursorLegacyUsesPromptDirOutsideRepo(t *testing.T) {
 	for _, mode := range []string{"Send", "SendStream"} {
 		t.Run(mode, func(t *testing.T) {
 			bin := t.TempDir()
+			root := t.TempDir()
+			if out, err := exec.Command("git", "init", "-q", root).CombinedOutput(); err != nil {
+				t.Fatalf("git init: %v: %s", err, out)
+			}
 			installPromptFileFakes(t, bin, "--yolo")
 			argsLog := filepath.Join(bin, "args.log")
 			fileLog := filepath.Join(bin, "prompt-file.log")
 			stdinLog := filepath.Join(bin, "stdin.log")
 			t.Setenv("NITPICK_TEST_ARGS_LOG", argsLog)
 			t.Setenv("NITPICK_TEST_FILE_LOG", fileLog)
-			if err := os.WriteFile(fileLog, nil, 0o600); err != nil {
-				t.Fatal(err)
-			}
 			t.Setenv("NITPICK_TEST_STDIN_LOG", stdinLog)
+			t.Setenv("NITPICK_TEST_PROMPT_PREFIX", legacyInstructionPrefix)
+			t.Setenv("NITPICK_TEST_PROMPT_SUFFIX", legacyInstructionSuffix)
 
+			var stream *Stream
 			if mode == "Send" {
-				if err := (Cursor{}).Send(context.Background(), t.TempDir(), "ses_42", promptSentinel); err != nil {
+				if err := (Cursor{}).Send(context.Background(), root, "ses_42", promptSentinel); err != nil {
 					t.Fatal(err)
 				}
 			} else {
-				stream, err := (Cursor{}).SendStream(context.Background(), t.TempDir(), "ses_42", promptSentinel)
+				var err error
+				stream, err = (Cursor{}).SendStream(context.Background(), root, "ses_42", promptSentinel)
 				if err != nil {
 					t.Fatal(err)
+				}
+				if line, err := stream.ReadLine(); err != nil || line != "ready\n" {
+					t.Fatalf("first line = %q, err = %v", line, err)
+				}
+			}
+			dir, path := legacyCursorArgs(t, argsLog, root)
+			delivered, err := os.ReadFile(fileLog)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(delivered) != promptSentinel {
+				t.Errorf("prompt file contained %q, want %q", delivered, promptSentinel)
+			}
+			info, err := os.Stat(fileLog)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := info.Mode().Perm(); got != 0o600 {
+				t.Errorf("prompt file mode = %o, want 600", got)
+			}
+			stdin, err := os.ReadFile(stdinLog)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(stdin), promptSentinel) {
+				t.Errorf("CLI received the prompt on stdin: %q", stdin)
+			}
+			if out, err := exec.Command("git", "-C", root, "status", "--porcelain").CombinedOutput(); err != nil {
+				t.Fatalf("git status: %v: %s", err, out)
+			} else if len(out) != 0 {
+				t.Errorf("git status = %q, want empty", out)
+			}
+			if stream != nil {
+				info, err = os.Stat(dir)
+				if err != nil {
+					t.Fatalf("prompt dir removed before Close: %v", err)
+				}
+				if got := info.Mode().Perm(); got != 0o700 {
+					t.Errorf("prompt dir mode = %o, want 700", got)
+				}
+				info, err = os.Stat(path)
+				if err != nil {
+					t.Fatalf("prompt file removed before Close: %v", err)
+				}
+				if got := info.Mode().Perm(); got != 0o600 {
+					t.Errorf("prompt file mode = %o, want 600", got)
 				}
 				for {
 					if _, err := stream.ReadLine(); err == io.EOF {
@@ -192,67 +310,43 @@ func TestCursorLegacyKeepsPromptInArgv(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			args, err := os.ReadFile(argsLog)
-			if err != nil {
-				t.Fatal(err)
-			}
-			want := strings.Join([]string{"-p", "--resume", "ses_42", promptSentinel}, "\n")
-			if got := strings.TrimSpace(string(args)); got != want {
-				t.Errorf("args = %q, want %q", got, want)
-			}
-			delivered, err := os.ReadFile(fileLog)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(delivered) != 0 {
-				t.Errorf("legacy CLI received a prompt file: %q", delivered)
-			}
+			assertCursorLegacyArgs(t, argsLog, root)
 		})
-	}
-}
-
-func assertCursorLegacyArgs(t *testing.T, argsLog string) {
-	t.Helper()
-	data, err := os.ReadFile(argsLog)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []string{"-p", "--resume", "ses_42", promptSentinel}
-	if got := strings.Fields(string(data)); !reflect.DeepEqual(got, want) {
-		t.Errorf("args = %q, want %q", got, want)
 	}
 }
 
 func TestCursorHelpProbeHasTimeout(t *testing.T) {
 	bin := t.TempDir()
+	root := t.TempDir()
 	argsLog := filepath.Join(bin, "args.log")
-	script := "#!/bin/sh\nif [ \"$1\" = \"--help\" ]; then sleep 6; fi\nprintf '%s\\n' \"$*\" >> " + argsLog + "\n"
+	script := "#!/bin/sh\nif [ \"$1\" = \"--help\" ]; then sleep 6; fi\nprintf '%s\\n' \"$@\" >> " + argsLog + "\n"
 	if err := os.WriteFile(filepath.Join(bin, "cursor-agent"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	start := time.Now()
-	if err := (Cursor{}).Send(context.Background(), t.TempDir(), "ses_42", promptSentinel); err != nil {
+	if err := (Cursor{}).Send(context.Background(), root, "ses_42", promptSentinel); err != nil {
 		t.Fatal(err)
 	}
 	if elapsed := time.Since(start); elapsed > 4*time.Second {
 		t.Fatalf("Send took %v, want a bounded help probe", elapsed)
 	}
-	assertCursorLegacyArgs(t, argsLog)
+	assertCursorLegacyArgs(t, argsLog, root)
 }
 
 func TestCursorHelpProbeRequiresExactFlag(t *testing.T) {
 	bin := t.TempDir()
+	root := t.TempDir()
 	argsLog := filepath.Join(bin, "args.log")
-	script := "#!/bin/sh\nif [ \"$1\" = \"--help\" ]; then printf '%s\\n' '--prompt-file-alias x--prompt-file --prompt-file=<path>'; exit 0; fi\nprintf '%s\\n' \"$*\" >> " + argsLog + "\n"
+	script := "#!/bin/sh\nif [ \"$1\" = \"--help\" ]; then printf '%s\\n' '--prompt-file-alias x--prompt-file --prompt-file=<path>'; exit 0; fi\nprintf '%s\\n' \"$@\" >> " + argsLog + "\n"
 	if err := os.WriteFile(filepath.Join(bin, "cursor-agent"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	if err := (Cursor{}).Send(context.Background(), t.TempDir(), "ses_42", promptSentinel); err != nil {
+	if err := (Cursor{}).Send(context.Background(), root, "ses_42", promptSentinel); err != nil {
 		t.Fatal(err)
 	}
-	assertCursorLegacyArgs(t, argsLog)
+	assertCursorLegacyArgs(t, argsLog, root)
 }

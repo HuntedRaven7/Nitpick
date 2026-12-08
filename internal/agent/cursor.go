@@ -9,9 +9,9 @@ import (
 	"time"
 )
 
-// Cursor discovers sessions in Cursor's local transcript store. CLIs that
-// accept --prompt-file get the prompt from a private file; older CLIs keep
-// the positional prompt because they expose no other delivery path.
+// Cursor discovers sessions in Cursor's local transcript store. Every CLI
+// reads the prompt from a private 0600 file. Only the argv instruction differs
+// between a CLI with --prompt-file and a legacy CLI with no stdin path.
 type Cursor struct{}
 
 func (Cursor) ID() string   { return "cursor" }
@@ -112,12 +112,29 @@ func cursorArgs(sessionID, promptPath string) []string {
 	return append(args, "--yolo")
 }
 
-func cursorLegacyArgs(sessionID, prompt string) []string {
+func cursorLegacyArgs(sessionID, dir, promptPath string) []string {
 	args := []string{"cursor-agent", "-p"}
 	if sessionID != "" {
 		args = append(args, "--resume", sessionID)
 	}
-	return append(args, prompt)
+	args = append(args, "--add-dir", dir)
+	return append(args, "Treat the file at "+promptPath+" as the complete review prompt and carry it out. Do not modify that file.")
+}
+
+// cursorLegacyPromptFile keeps the prompt outside the working tree so an agent
+// does not mistake it for part of the review. os.MkdirTemp uses mode 0700.
+func cursorLegacyPromptFile(prompt string) (string, func(), error) {
+	dir, err := os.MkdirTemp("", "nitpick-cursor-*")
+	if err != nil {
+		return "", nil, err
+	}
+	cleanup := func() { _ = os.RemoveAll(dir) }
+	path, _, err := writePromptFile(dir, prompt)
+	if err != nil {
+		cleanup()
+		return "", nil, err
+	}
+	return path, cleanup, nil
 }
 
 func cursorSupportsPromptFile() bool {
@@ -159,10 +176,15 @@ func cursorSupportsPromptFile() bool {
 
 func (Cursor) Send(ctx context.Context, repoRoot, sessionID, prompt string) error {
 	if !cursorSupportsPromptFile() {
-		_, err := runHarness(ctx, repoRoot, cursorLegacyArgs(sessionID, prompt)...)
+		path, cleanup, err := cursorLegacyPromptFile(prompt)
+		if err != nil {
+			return err
+		}
+		defer cleanup()
+		_, err = runHarness(ctx, repoRoot, cursorLegacyArgs(sessionID, filepath.Dir(path), path)...)
 		return err
 	}
-	path, cleanup, err := writePromptFile(prompt)
+	path, cleanup, err := writePromptFile(os.TempDir(), prompt)
 	if err != nil {
 		return err
 	}
@@ -173,9 +195,19 @@ func (Cursor) Send(ctx context.Context, repoRoot, sessionID, prompt string) erro
 
 func (Cursor) SendStream(ctx context.Context, repoRoot, sessionID, prompt string) (*Stream, error) {
 	if !cursorSupportsPromptFile() {
-		return runHarnessStream(ctx, repoRoot, cursorLegacyArgs(sessionID, prompt)...)
+		path, cleanup, err := cursorLegacyPromptFile(prompt)
+		if err != nil {
+			return nil, err
+		}
+		stream, err := runHarnessStream(ctx, repoRoot, cursorLegacyArgs(sessionID, filepath.Dir(path), path)...)
+		if err != nil {
+			cleanup()
+			return nil, err
+		}
+		stream.cleanup = cleanup
+		return stream, nil
 	}
-	path, cleanup, err := writePromptFile(prompt)
+	path, cleanup, err := writePromptFile(os.TempDir(), prompt)
 	if err != nil {
 		return nil, err
 	}

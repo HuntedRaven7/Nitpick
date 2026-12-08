@@ -72,13 +72,12 @@ before it changes state.
 
 ## Delivery
 
-Each harness sets `cmd.Dir = repoRoot`. Resume, permission, and session flags stay in argv. A CLI that documents stdin prompt input reads the prompt from stdin. Aider, Windsurf/Devin, and current Cursor read a 0600 temp file whose path Nitpick passes in argv. Nitpick deletes that file after `Send` returns or when `Stream.Close` runs. Claude's stdin-only path is inferred from its headless docs. Continue's `--fork <id>` flag is not verified by the cited docs. A legacy Cursor CLI without `--prompt-file` still takes a positional prompt; a `cursor-agent --help` probe selects that path.
+Each harness sets `cmd.Dir = repoRoot`. Resume, permission, and session flags stay in argv. A CLI that documents stdin prompt input reads the prompt from stdin. Aider, Windsurf/Devin, and current Cursor read a 0600 temp file whose path Nitpick passes in argv; legacy Cursor reads a 0600 file inside a 0700 temp directory outside `repoRoot`, passes `--add-dir <dir>`, and receives a fixed instruction that names the file. Nitpick removes the file after `Send` returns or when `Stream.Close` runs, and removes the legacy directory with it. Keeping it outside the working tree keeps it out of `git status`. Nitpick assumes the agent follows the legacy instruction and did not exercise an installed legacy CLI. Claude's stdin-only path is inferred from its headless docs. Continue's `--fork <id>` flag is not verified by the cited docs. A `cursor-agent --help` probe selects the legacy path when `--prompt-file` is absent.
 
 | Prompt | Harnesses |
 | --- | --- |
 | stdin | `claude`, `codex`, `pi`, `copilot`, `cline`, `gemini`, `amp`, `roo`, `opencode`, `kilo`, `continue` |
-| temp file | `aider`, `windsurf`, `cursor` |
-| argv | `cursor` with a legacy CLI that has no `--prompt-file` |
+| 0600 file | `aider`, `windsurf`, `cursor` (legacy: 0700 temp dir outside `repoRoot`) |
 
 `roo` uses its documented NDJSON `--stdin-prompt-stream` command. Source links and the Claude, Continue, and legacy Cursor caveats are in [the evidence log](prompt-stdin-evidence.md). The Continue flag has a [reported issue](https://github.com/continuedev/continue/issues/13542).
 
