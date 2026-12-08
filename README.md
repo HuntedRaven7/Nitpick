@@ -244,9 +244,11 @@ gh attestation verify --owner HuntedRaven7 ./nitpick_0.1.0_linux_amd64.tar.gz
 
 Attestations are created only in the Release workflow on GitHub Actions, where the OIDC identity exists; Nightly snapshots and local `make release` do not attest. SBOM generation requires Syft on `PATH` for local release targets — CI installs it.
 
-A Nightly workflow runs daily at 05:17 UTC and on manual dispatch. It builds a
-snapshot and replaces the `nightly` prerelease with the new archives and
-checksums. Nightly builds do not update the cask.
+Development lands on `main`. A separate `nightly` branch is synced from `main`
+by the Nightly workflow, which runs daily at 05:17 UTC and on manual dispatch.
+It builds a snapshot from that branch and replaces the `nightly` prerelease with
+new archives and checksums. Nightly builds do not update the cask or create
+attestations; stable releases come only from `v*` tags pushed from `main`.
 
 Locally, `make release` runs the stable release from a pushed tag and
 `make nightly` builds a snapshot without publishing.

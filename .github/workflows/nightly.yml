@@ -14,13 +14,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: nightly
           fetch-depth: 0
+      - name: Sync nightly from main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config user.name "Quinn Groves"
+          git config user.email robin@obsidianos.xyz
+          git fetch origin main
+          if ! git merge --no-edit origin/main; then
+            echo "::error::nightly branch could not be merged from main; resolve manually"
+            exit 1
+          fi
+          git push origin HEAD:nightly
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
       - name: Install Syft
         run: |
+          mkdir -p "$RUNNER_TEMP/bin"
           curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh -s -- -b "$RUNNER_TEMP/bin"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Build snapshot
@@ -35,9 +50,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
+          stamp="$(date -u +%Y-%m-%d)"
           gh release delete nightly --yes --cleanup-tag || true
           gh release create nightly dist/*.tar.gz dist/checksums.txt \
             --prerelease \
             --target "$GITHUB_SHA" \
-            --title "nightly" \
-            --notes "Nightly build from $GITHUB_SHA on $(date -u +%Y-%m-%d)."
+            --title "nightly $stamp" \
+            --notes "Nightly build from $GITHUB_SHA on $stamp. Source branch: nightly."
