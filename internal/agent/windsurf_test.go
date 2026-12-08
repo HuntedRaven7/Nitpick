@@ -67,7 +67,7 @@ func TestWindsurfDetectAndSend(t *testing.T) {
 	}
 	bin := t.TempDir()
 	logFile := filepath.Join(bin, "args.log")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + logFile + "\n"
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" | sed -E 's@[^ ]*nitpick-prompt-[^ ]*@<prompt-file>@g' >> " + logFile + "\n"
 	for _, name := range []string{"windsurf", "devin"} {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
 			t.Fatal(err)
@@ -104,9 +104,9 @@ func TestWindsurfDetectAndSend(t *testing.T) {
 	data, _ := os.ReadFile(logFile)
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
 	want := []string{
-		"--print --resume traj-1 explain this",
-		"--print hello",
-		"--print --resume traj-1 streamed",
+		"--print --resume traj-1 --prompt-file <prompt-file>",
+		"--print --prompt-file <prompt-file>",
+		"--print --resume traj-1 --prompt-file <prompt-file>",
 	}
 	if len(lines) != len(want) {
 		t.Fatalf("got %d commands: %q", len(lines), lines)
@@ -124,7 +124,7 @@ func TestWindsurfDevinFallback(t *testing.T) {
 	}
 	bin := t.TempDir()
 	logFile := filepath.Join(bin, "args.log")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + logFile + "\n"
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" | sed -E 's@[^ ]*nitpick-prompt-[^ ]*@<prompt-file>@g' >> " + logFile + "\n"
 	if err := os.WriteFile(filepath.Join(bin, "devin"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestWindsurfDevinFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(logFile)
-	if got := strings.TrimSpace(string(data)); got != "--print --resume traj-1 hello" {
+	if got := strings.TrimSpace(string(data)); got != "--print --resume traj-1 --prompt-file <prompt-file>" {
 		t.Errorf("devin command = %q", got)
 	}
 }
