@@ -68,6 +68,12 @@ func (m *model) isLastUsed(c choice) bool {
 		m.lastUsed.AgentID == c.agentID && m.lastUsed.SessionID == c.id
 }
 
+// SetCommentTypes installs the optional tag choices from config. With no
+// types, comments stay untagged and the editor offers no type cycling.
+func (m *model) SetCommentTypes(types []config.CommentType) {
+	m.commentTypes = append([]config.CommentType(nil), types...)
+}
+
 // SetTemplates replaces the built-in comment snippets. An empty list keeps
 // the built-ins, so a config file with no templates changes nothing.
 func (m *model) SetTemplates(templates []review.Template) {

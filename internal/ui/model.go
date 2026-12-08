@@ -161,12 +161,18 @@ type model struct {
 	templateOpen     bool
 	templateIdx      int
 	templates        []review.Template
+	commentTypes     []config.CommentType
+	rangeFile        string
+	rangeStart       int
 	defaultAgent     string
 	favorites        []string
 	rememberLastUsed bool
 	lastUsed         review.LastUsed
 	editFile         string
 	editLine         int
+	editEnd          int
+	editType         string
+	editFileLevel    bool
 	editContent      string
 	externalEditor   string
 	editID           string
