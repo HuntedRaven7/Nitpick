@@ -149,3 +149,45 @@ func TestPublishReviewWithoutCommentsDoesNotCallGH(t *testing.T) {
 		t.Fatalf("gh was called with no comments: %v", err)
 	}
 }
+
+func TestPublishReviewRequestJSONKinds(t *testing.T) {
+	_, _, apiStdin := stubPublishGH(t, "exit 0")
+	comments := []InlineComment{
+		{Path: "a.txt", Line: 0, Body: "file-level note"},
+		{Path: "a.txt", Line: 2, EndLine: 4, Body: "[style] range note"},
+		{Path: "b.txt", Line: 7, Body: "[security] tagged note"},
+	}
+	if err := PublishReview(t.TempDir(), "14", comments); err != nil {
+		t.Fatal(err)
+	}
+	raw := readFile(t, apiStdin)
+	var payload struct {
+		Body     string `json:"body"`
+		Comments []struct {
+			Path      string `json:"path"`
+			Line      int    `json:"line"`
+			StartLine int    `json:"start_line"`
+			StartSide string `json:"start_side"`
+			Body      string `json:"body"`
+		} `json:"comments"`
+	}
+	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(payload.Body, "file-level note") {
+		t.Errorf("file-level thread missing from review body: %q", payload.Body)
+	}
+	if len(payload.Comments) != 2 {
+		t.Fatalf("inline comments = %d, want 2: %s", len(payload.Comments), raw)
+	}
+	first, second := payload.Comments[0], payload.Comments[1]
+	if first.StartLine != 2 || first.Line != 4 || first.StartSide != "RIGHT" || first.Body != "[style] range note" {
+		t.Errorf("range comment = %+v", first)
+	}
+	if second.Line != 7 || second.StartLine != 0 || second.Body != "[security] tagged note" {
+		t.Errorf("tagged comment = %+v", second)
+	}
+	if strings.Contains(raw, `"line":0`) {
+		t.Errorf("file-level comment was sent with line zero: %s", raw)
+	}
+}

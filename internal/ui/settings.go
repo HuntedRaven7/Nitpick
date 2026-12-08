@@ -3,6 +3,9 @@ package ui
 import (
 	"strings"
 
+	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/list"
+
 	"github.com/HuntedRaven7/nitpick/internal/config"
 	"github.com/HuntedRaven7/nitpick/internal/review"
 )
@@ -21,7 +24,20 @@ func (m *model) SetKeys(keys config.KeyMap) error {
 		return err
 	}
 	m.keys = resolved
+	m.applyListKeys()
 	return nil
+}
+
+// applyListKeys gives picker lists the same move keys as the review screen.
+func (m *model) applyListKeys() {
+	down := key.NewBinding(key.WithKeys(m.keys.Key(config.ActionMoveDown), "down"),
+		key.WithHelp("↓/"+m.keys.Display(config.ActionMoveDown), "down"))
+	up := key.NewBinding(key.WithKeys(m.keys.Key(config.ActionMoveUp), "up"),
+		key.WithHelp("↑/"+m.keys.Display(config.ActionMoveUp), "up"))
+	for _, l := range []*list.Model{&m.worktreeList, &m.sourceList, &m.sessionList, &m.actionList, &m.draftList} {
+		l.KeyMap.CursorDown = down
+		l.KeyMap.CursorUp = up
+	}
 }
 
 // SetRememberLastUsed opts into preselecting the session chosen in the

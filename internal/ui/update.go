@@ -1,11 +1,13 @@
 package ui
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode"
 
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
@@ -106,22 +108,33 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case sendStartedMsg:
+		if m.screen != screenSending || m.sendCancel == nil || msg.seq != m.sendSeq {
+			return m, nil
+		}
 		if msg.err != nil {
+			m.sendCancel = nil
 			m.result.err = msg.err
 			m.screen = screenDone
 			m.status = "delivery failed"
 			return m, nil
 		}
 		m.stream = msg.stream
-		return m, readLineCmd(m.stream)
+		return m, readLineCmd(m.stream, msg.seq)
 
 	case streamLineMsg:
+		if m.stream == nil || m.screen != screenSending || msg.seq != m.sendSeq {
+			return m, nil
+		}
 		m.streamOutput += msg.line
 		m.status = "streaming from " + m.result.harness + "…"
-		return m, readLineCmd(m.stream)
+		return m, readLineCmd(m.stream, m.sendSeq)
 
 	case streamDoneMsg:
+		if m.stream == nil || m.screen != screenSending || msg.seq != m.sendSeq {
+			return m, nil
+		}
 		m.stream = nil
+		m.sendCancel = nil
 		m.result.err = msg.err
 		m.screen = screenDone
 		if msg.err != nil {
@@ -281,10 +294,28 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateConfirmResolveAll(key)
 		case screenConfirmSend:
 			return m.updateConfirmSend(key)
+		case screenConfirmPublish:
+			return m.updateConfirmPublish(key)
 		case screenSessionID:
 			return m.updateSessionID(key)
 		case screenResolve:
 			return m.updateResolve(key)
+		case screenSending:
+			if key == "esc" {
+				if m.sendCancel != nil {
+					m.sendCancel()
+					m.sendCancel = nil
+					m.sendSeq++
+				}
+				if m.stream != nil {
+					_ = m.stream.Close()
+					m.stream = nil
+				}
+				m.pendingResolve, m.sendThreads = nil, nil
+				m.screen = screenReview
+				m.status = "send cancelled"
+				return m, nil
+			}
 		case screenDone:
 			if key == "esc" || key == "enter" {
 				m.screen = screenReview
@@ -361,7 +392,7 @@ func (m *model) updateSource(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 func (m *model) updateRef(key string) (tea.Model, tea.Cmd) {
 	switch key {
 	case "enter":
-		if strings.TrimSpace(m.refBuf) == "" {
+		if m.source != gitx.PR && strings.TrimSpace(m.refBuf) == "" {
 			m.refBuf = "main"
 		}
 		m.status = "loading diff…"
@@ -383,13 +414,30 @@ func (m *model) updateRef(key string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+var shiftedPunctuation = map[byte]string{
+	'`': "~", '1': "!", '2': "@", '3': "#", '4': "$", '5': "%", '6': "^",
+	'7': "&", '8': "*", '9': "(", '0': ")", '-': "_", '=': "+",
+	'[': "{", ']': "}", '\\': "|", ';': ":", '\'': "\"", ',': "<", '.': ">", '/': "?",
+}
+
 // keyText extracts a printable character from a key press without letting
-// special keys leak into the ref buffer.
+// special keys leak into text buffers. Bubble Tea reports shifted keys as
+// shift+x; the shifted character is the text the reviewer typed.
 func keyText(key string) string {
 	if len(key) == 1 && key[0] >= ' ' && key[0] <= '~' {
 		return key
 	}
-	return ""
+	if !strings.HasPrefix(key, "shift+") || len(key) != len("shift+")+1 {
+		return ""
+	}
+	c := key[len("shift+"):][0]
+	if c >= 'A' && c <= 'Z' {
+		return string(c)
+	}
+	if c >= 'a' && c <= 'z' {
+		return strings.ToUpper(string(c))
+	}
+	return shiftedPunctuation[c]
 }
 
 // reviewCommandKey reports whether text is bound to a command. Bound keys
@@ -697,8 +745,9 @@ func (m *model) updateResolve(key string) (tea.Model, tea.Cmd) {
 
 func (m *model) updateSession(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cmd) {
 	if key == "esc" {
-		if m.sessionFilter != "" {
+		if m.sessionFilter != "" || m.sessionFilterOpen {
 			m.sessionFilter = ""
+			m.sessionFilterOpen = false
 			m.buildSessionItems()
 			return m, nil
 		}
@@ -711,7 +760,12 @@ func (m *model) updateSession(msg tea.KeyPressMsg, key string) (tea.Model, tea.C
 		m.buildSessionItems()
 		return m, nil
 	}
-	if key == "i" {
+	if key == "/" {
+		m.sessionFilterOpen = true
+		m.status = "type to filter sessions · esc clears"
+		return m, nil
+	}
+	if key == "i" && m.sessionFilter == "" && !m.sessionFilterOpen {
 		if h := m.sessionHarness(); h != nil {
 			m.chosen = h
 		}
@@ -721,8 +775,12 @@ func (m *model) updateSession(msg tea.KeyPressMsg, key string) (tea.Model, tea.C
 		return m, nil
 	}
 	if text := keyText(key); text != "" {
-		if m.sessionFilter != "" || (text != "j" && text != "k" && !m.keys.IsKey(config.ActionQuit, text)) {
+		open := m.sessionFilterOpen || m.sessionFilter != "" ||
+			(text != "j" && text != "k" && !m.keys.IsKey(config.ActionQuit, text) &&
+				!m.keys.IsKey(config.ActionMoveDown, key) && !m.keys.IsKey(config.ActionMoveUp, key))
+		if open {
 			m.sessionFilter += text
+			m.sessionFilterOpen = true
 			m.buildSessionItems()
 			return m, nil
 		}
@@ -745,7 +803,7 @@ func (m *model) updateSession(msg tea.KeyPressMsg, key string) (tea.Model, tea.C
 			m.status = "dry run — nothing was sent"
 			return m, nil
 		}
-		m.prepareSend(item.id, item.desc, prompt)
+		m.prepareSend(item.id, item.desc, prompt, false)
 		return m, nil
 	}
 	return m, cmd
@@ -771,7 +829,7 @@ func (m *model) updateSessionID(key string) (tea.Model, tea.Cmd) {
 			m.status = "dry run — nothing was sent"
 			return m, nil
 		}
-		m.prepareSend(id, sessionTitle(id), prompt)
+		m.prepareSend(id, sessionTitle(id), prompt, true)
 		return m, nil
 	case "esc":
 		m.screen = screenSession
@@ -1093,6 +1151,10 @@ func (m *model) loadFileLines() bool {
 	f, ok := m.currentFile()
 	if !ok {
 		m.status = "no file to open"
+		return false
+	}
+	if f.Binary {
+		m.status = f.Path + " is a binary file"
 		return false
 	}
 	data, err := os.ReadFile(filepath.Join(m.repoRoot, f.Path))
@@ -1470,10 +1532,11 @@ func (m *model) toggleResolveAtCursor() {
 	if !ok {
 		return
 	}
-	m.review.SetResolved(c.ID, !c.Resolved)
+	resolved := !c.Resolved
+	m.review.SetResolved(c.ID, resolved)
 	m.saveDraft()
 	m.refreshView()
-	m.status = "thread resolved"
+	m.status = map[bool]string{true: "thread resolved", false: "thread reopened"}[resolved]
 }
 
 // unresolvedPosition is an unresolved thread ordered by where it sits in the
@@ -1615,8 +1678,9 @@ func (m *model) deleteAtCursor() {
 
 // prepareSend holds the delivery for review. No command is returned here: the
 // agent is only contacted after the reviewer confirms.
-func (m *model) prepareSend(sessionID, sessionLabel, prompt string) {
-	m.pending = pendingSend{sessionID: sessionID, sessionLabel: sessionLabel, prompt: prompt}
+func (m *model) prepareSend(sessionID, sessionLabel, prompt string, manual bool) {
+	m.pending = pendingSend{sessionID: sessionID, sessionLabel: sessionLabel, prompt: prompt, manual: manual}
+	m.sessionFilterOpen = false
 	m.screen = screenConfirmSend
 	m.status = "confirm before sending"
 }
@@ -1637,6 +1701,24 @@ func (m *model) updateConfirmSend(key string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// updateConfirmPublish requires one explicit key before gh is called.
+func (m *model) updateConfirmPublish(key string) (tea.Model, tea.Cmd) {
+	switch key {
+	case "y", "enter":
+		p := m.publishPending
+		m.publishPending = pendingPublish{}
+		m.screen = screenReview
+		m.loading = true
+		m.status = fmt.Sprintf("publishing %d comment(s) to PR %s…", len(p.comments), p.label)
+		return m, publishCmd(m.repoRoot, p.selector, p.comments)
+	case "esc", "n":
+		m.publishPending = pendingPublish{}
+		m.screen = screenReview
+		m.status = "publish cancelled"
+	}
+	return m, nil
+}
+
 // beginDelivery records the summary before starting, so an early failure and
 // the streamed view both have the same metadata.
 func (m *model) beginDelivery(sessionID, sessionLabel, prompt string) tea.Cmd {
@@ -1647,7 +1729,10 @@ func (m *model) beginDelivery(sessionID, sessionLabel, prompt string) tea.Cmd {
 	m.streamOutput = ""
 	m.screen = screenSending
 	m.status = "streaming from " + m.chosen.Name() + "…"
-	return startSendCmd(m.chosen, m.repoRoot, sessionID, prompt)
+	ctx, cancel := context.WithCancel(context.Background())
+	m.sendCancel = cancel
+	m.sendSeq++
+	return startSendCmd(ctx, m.chosen, m.repoRoot, sessionID, prompt, m.sendSeq)
 }
 
 func (m *model) beginSend() tea.Cmd {
@@ -1682,7 +1767,11 @@ func (m *model) beginPublish() tea.Cmd {
 	}
 	comments := make([]gitx.InlineComment, 0, len(threads))
 	for _, c := range threads {
-		comments = append(comments, gitx.InlineComment{Path: c.File, Line: c.Line, Body: review.ThreadBody(c)})
+		body := review.ThreadBody(c)
+		if tag := c.Tag(); tag != "" {
+			body = tag + " " + body
+		}
+		comments = append(comments, gitx.InlineComment{Path: c.File, Line: c.Line, EndLine: c.EndLine, Body: body})
 	}
 	selector := strings.TrimSpace(m.refBuf)
 	label := selector
@@ -1702,10 +1791,11 @@ func (m *model) beginPublish() tea.Cmd {
 		m.status = "dry run — nothing was published"
 		return nil
 	}
-	m.loading = true
 	m.publishErr = nil
-	m.status = fmt.Sprintf("publishing %d comment(s) to PR %s…", len(comments), label)
-	return publishCmd(m.repoRoot, selector, comments)
+	m.publishPending = pendingPublish{selector: selector, label: label, comments: comments}
+	m.screen = screenConfirmPublish
+	m.status = "confirm before publishing"
+	return nil
 }
 
 // beginExport writes the unresolved threads to the deterministic export files.
@@ -1790,8 +1880,8 @@ func (m *model) buildSessionItems() {
 			id = id[:18] + "…"
 		}
 		c := choice{
-			title:   fmt.Sprintf("%s %s", h.Icon(), s.Title),
-			desc:    id + " · " + h.Name() + " · " + s.UpdatedAt.Format("Jan 2 15:04"),
+			title:   fmt.Sprintf("%s %s", h.Icon(), displayText(s.Title)),
+			desc:    displayText(id) + " · " + h.Name() + " · " + s.UpdatedAt.Format("Jan 2 15:04"),
 			id:      s.ID,
 			agentID: h.ID(),
 		}
@@ -1832,4 +1922,15 @@ func (m *model) buildSessionItems() {
 	if query != "" {
 		m.sessionList.GoToStart()
 	}
+}
+
+// displayText removes control characters before a session label reaches the
+// terminal, so a hostile ID cannot emit escape sequences.
+func displayText(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s)
 }

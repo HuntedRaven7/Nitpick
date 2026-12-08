@@ -37,10 +37,18 @@ const (
 	screenConfirmDiscard
 	screenConfirmResolveAll
 	screenConfirmSend
+	screenConfirmPublish
 	screenDraft
 	screenDraftName
 	screenSearch
 )
+
+// pendingPublish holds the GitHub review until the reviewer confirms it.
+type pendingPublish struct {
+	selector string
+	label    string
+	comments []gitx.InlineComment
+}
 
 type choice struct {
 	title   string
@@ -91,16 +99,24 @@ type pendingSend struct {
 	sessionID    string
 	sessionLabel string
 	prompt       string
+	manual       bool
 }
 
 type sendStartedMsg struct {
 	stream *agent.Stream
 	err    error
+	seq    int
 }
 
-type streamLineMsg struct{ line string }
+type streamLineMsg struct {
+	line string
+	seq  int
+}
 
-type streamDoneMsg struct{ err error }
+type streamDoneMsg struct {
+	err error
+	seq int
+}
 
 type publishResultMsg struct {
 	err      error
@@ -169,33 +185,34 @@ type model struct {
 	fileLines   []string
 	fileLineIdx int
 
-	chosen           agent.Harness
-	sessionList      list.Model
-	sessions         []agent.Session
-	sessionIDBuf     string
-	sessionFilter    string
-	editor           textarea.Model
-	editing          bool
-	showHelp         bool
-	templateOpen     bool
-	templateIdx      int
-	templates        []review.Template
-	commentTypes     []config.CommentType
-	rangeFile        string
-	rangeStart       int
-	defaultAgent     string
-	favorites        []string
-	rememberLastUsed bool
-	lastUsed         review.LastUsed
-	editFile         string
-	editLine         int
-	editEnd          int
-	editType         string
-	editFileLevel    bool
-	editContent      string
-	externalEditor   string
-	editID           string
-	replyID          string
+	chosen            agent.Harness
+	sessionList       list.Model
+	sessions          []agent.Session
+	sessionIDBuf      string
+	sessionFilter     string
+	sessionFilterOpen bool
+	editor            textarea.Model
+	editing           bool
+	showHelp          bool
+	templateOpen      bool
+	templateIdx       int
+	templates         []review.Template
+	commentTypes      []config.CommentType
+	rangeFile         string
+	rangeStart        int
+	defaultAgent      string
+	favorites         []string
+	rememberLastUsed  bool
+	lastUsed          review.LastUsed
+	editFile          string
+	editLine          int
+	editEnd           int
+	editType          string
+	editFileLevel     bool
+	editContent       string
+	externalEditor    string
+	editID            string
+	replyID           string
 
 	actionList   list.Model
 	draftList    list.Model
@@ -203,10 +220,13 @@ type model struct {
 	draftNameBuf string
 	pendingPath  string
 
-	status  string
-	loading bool
-	result  sendResultMsg
-	pending pendingSend
+	status         string
+	loading        bool
+	result         sendResultMsg
+	pending        pendingSend
+	publishPending pendingPublish
+	sendCancel     context.CancelFunc
+	sendSeq        int
 
 	publishErr  error
 	publishMode bool
@@ -366,12 +386,11 @@ func loadAllSessionsCmd(root string) tea.Cmd {
 	}
 }
 
-// startSendCmd begins a delivery and hands its live output to the UI. The
-// process is uncancellable by the model, matching the previous headless send.
-func startSendCmd(h agent.Harness, root, sessionID, prompt string) tea.Cmd {
+// startSendCmd begins a delivery with a context the UI can cancel.
+func startSendCmd(ctx context.Context, h agent.Harness, root, sessionID, prompt string, seq int) tea.Cmd {
 	return func() tea.Msg {
-		stream, err := h.SendStream(context.Background(), root, sessionID, prompt)
-		return sendStartedMsg{stream: stream, err: err}
+		stream, err := h.SendStream(ctx, root, sessionID, prompt)
+		return sendStartedMsg{stream: stream, err: err, seq: seq}
 	}
 }
 
@@ -386,17 +405,17 @@ func publishCmd(root, selector string, comments []gitx.InlineComment) tea.Cmd {
 
 // readLineCmd reads one line in a command so the terminal keeps rendering
 // while a slow agent is still working.
-func readLineCmd(s *agent.Stream) tea.Cmd {
+func readLineCmd(s *agent.Stream, seq int) tea.Cmd {
 	return func() tea.Msg {
 		line, err := s.ReadLine()
 		if err == io.EOF {
-			return streamDoneMsg{err: s.Close()}
+			return streamDoneMsg{err: s.Close(), seq: seq}
 		}
 		if err != nil {
 			_ = s.Close()
-			return streamDoneMsg{err: err}
+			return streamDoneMsg{err: err, seq: seq}
 		}
-		return streamLineMsg{line: line}
+		return streamLineMsg{line: line, seq: seq}
 	}
 }
 
@@ -405,9 +424,9 @@ func sessionTitle(id string) string {
 		return "new session"
 	}
 	if len(id) > 16 {
-		return id[:16] + "…"
+		return displayText(id[:16]) + "…"
 	}
-	return id
+	return displayText(id)
 }
 
 func (m *model) resize() {

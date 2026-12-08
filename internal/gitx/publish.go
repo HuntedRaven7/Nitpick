@@ -9,11 +9,14 @@ import (
 )
 
 // InlineComment is one review thread anchored to a line of a pull request
-// file. Line is the new-side line number, matching review.Comment.
+// file. Line is the new-side line number, matching review.Comment. EndLine
+// greater than Line is an inclusive range. Line zero means a file-level
+// comment, which goes in the review body because GitHub has no line to anchor.
 type InlineComment struct {
-	Path string
-	Line int
-	Body string
+	Path    string
+	Line    int
+	EndLine int
+	Body    string
 }
 
 // PublishRequest is the GitHub review request built for a PR. Input is the
@@ -97,10 +100,12 @@ func parsePRURL(raw string) (prRef, error) {
 }
 
 type reviewInline struct {
-	Path string `json:"path"`
-	Line int    `json:"line"`
-	Side string `json:"side"`
-	Body string `json:"body"`
+	Path      string `json:"path"`
+	Line      int    `json:"line"`
+	StartLine int    `json:"start_line,omitempty"`
+	Side      string `json:"side"`
+	StartSide string `json:"start_side,omitempty"`
+	Body      string `json:"body"`
 }
 
 type reviewRequest struct {
@@ -116,12 +121,16 @@ func reviewBody(comments []InlineComment) (string, error) {
 		Comments: make([]reviewInline, 0, len(comments)),
 	}
 	for _, c := range comments {
-		req.Comments = append(req.Comments, reviewInline{
-			Path: c.Path,
-			Line: c.Line,
-			Side: "RIGHT",
-			Body: c.Body,
-		})
+		if c.Line == 0 {
+			req.Body += fmt.Sprintf("\n\n%s (file-level):\n%s", c.Path, c.Body)
+			continue
+		}
+		inline := reviewInline{Path: c.Path, Line: c.Line, Side: "RIGHT", Body: c.Body}
+		if c.EndLine > c.Line {
+			inline.StartLine, inline.Line = c.Line, c.EndLine
+			inline.StartSide = "RIGHT"
+		}
+		req.Comments = append(req.Comments, inline)
 	}
 	data, err := json.Marshal(req)
 	if err != nil {

@@ -68,7 +68,8 @@ func pairSideBySide(lines []diffx.DiffLine) []sideRow {
 // line even though pairing changes the line count.
 func renderSideBySide(lines []diffx.DiffLine, path string, r review.Review, selected int, width int, highlights [][]bool) ([]string, []int) {
 	rows := pairSideBySide(lines)
-	contentWidth := max(12, (width-28)/2)
+	// Two gutters, the divider, and a marker must fit the center pane.
+	contentWidth := max(1, (width-23)/2)
 	cellWidth := 9 + contentWidth
 	rowOfLine := make([]int, len(lines))
 	for i := range rowOfLine {

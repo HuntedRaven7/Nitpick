@@ -1,10 +1,13 @@
 package ui
 
 import (
+	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/HuntedRaven7/nitpick/internal/diffx"
@@ -116,5 +119,29 @@ func TestSideBySideToggleKeepsSelectionNavigationAndMarkers(t *testing.T) {
 	}
 	if m.vp.GetContent() != lineMode {
 		t.Fatal("toggling back did not restore the unified view")
+	}
+}
+
+func TestSideBySideFitsCenterPaneAfterFitHeight(t *testing.T) {
+	oldLine := "old " + strings.Repeat("a", 26)
+	newLine := "new " + strings.Repeat("b", 26)
+	diff := fmt.Sprintf("diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-%s\n+%s\n", oldLine, newLine)
+	m := New(t.TempDir(), filepath.Join(t.TempDir(), "review.json"), review.Review{}, false, gitx.WorkingTree, "")
+	m = send(m, tea.WindowSizeMsg{Width: 160, Height: 30})
+	m = send(m, diffLoadedMsg{diff: diffx.Parse(diff)})
+	m.sideBySide = true
+	m.refreshView()
+
+	_, center, _, _ := m.paneWidths()
+	fitted := fitHeight(m.vp.GetContent(), m.innerHeight(), center)
+	for _, line := range strings.Split(fitted, "\n") {
+		if w := lipgloss.Width(ansi.Strip(line)); w != center {
+			t.Fatalf("fitted line width = %d, want pane width %d: %q", w, center, line)
+		}
+	}
+	for _, want := range []string{oldLine, newLine} {
+		if !strings.Contains(ansi.Strip(fitted), want) {
+			t.Errorf("fitted pane lost %q:\n%s", want, ansi.Strip(fitted))
+		}
 	}
 }

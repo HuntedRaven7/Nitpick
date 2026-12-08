@@ -73,6 +73,8 @@ func (m *model) render() string {
 			body = m.confirmResolveAllView()
 		case screenConfirmSend:
 			body = m.confirmSendView()
+		case screenConfirmPublish:
+			body = m.confirmPublishView()
 		case screenSessionID:
 			body = m.sessionIDView()
 		case screenSending:
@@ -194,7 +196,7 @@ func (m model) footerHints() string {
 				hints = "type comment · " + k(config.ActionTemplates) + " templates · " + k(config.ActionSuggestion) + " suggestion · " + k(config.ActionCommentType) + " type · " + k(config.ActionSubmit) + " submit · esc cancel"
 			}
 		} else if m.fileView {
-			hints = k(config.ActionMoveDown) + "/" + k(config.ActionMoveUp) + " file lines · " + k(config.ActionWatch) + " watch · " + k(config.ActionCommentDown) + "/" + k(config.ActionCommentUp) + " or wheel scroll comments · enter open file · esc back to diff · " +
+			hints = k(config.ActionMoveDown) + "/" + k(config.ActionMoveUp) + " file lines · " + k(config.ActionWatch) + " watch · " + k(config.ActionCommentDown) + "/" + k(config.ActionCommentUp) + " or wheel scroll comments · esc back to diff · " +
 				k(config.ActionNextFile) + "/" + k(config.ActionPrevFile) + " files · " + searchHint + " · " +
 				k(config.ActionNextUnresolved) + " next unresolved · " + k(config.ActionToggleReviewed) + " reviewed · " + k(config.ActionInfoStrip) + " info · " + k(config.ActionAddComment) + " comment · " + k(config.ActionRangeComment) + " range · " + k(config.ActionFileComment) + " file comment · " + k(config.ActionReply) + " reply · " +
 				k(config.ActionToggleResolve) + " resolve · " + k(config.ActionResolveAll) + " resolve all · " + k(config.ActionEditComment) + " edit · " +
@@ -218,6 +220,8 @@ func (m model) footerHints() string {
 		hints = "y confirm resolve all · enter/esc/n cancel"
 	case screenConfirmSend:
 		hints = "y/enter send · esc/n cancel"
+	case screenConfirmPublish:
+		hints = "y/enter publish · esc/n cancel"
 	case screenSearch:
 		hints = "type a diff query · enter apply · esc clear and restore cursor"
 	case screenRef:
@@ -227,11 +231,11 @@ func (m model) footerHints() string {
 			hints = "type a ref · enter confirm · esc back"
 		}
 	case screenSession:
-		hints = "type to filter by title/ID · ↑/↓ move · enter send · esc clear/back · i manual ID when empty · " + k(config.ActionQuit) + " quit"
+		hints = "type to filter by title/ID · / to start · " + k(config.ActionMoveDown) + "/" + k(config.ActionMoveUp) + " move · enter send · esc clear/back · i manual ID when empty · " + k(config.ActionQuit) + " quit"
 	case screenSessionID:
 		hints = "type a session ID · enter review prompt · esc back"
 	case screenSending:
-		hints = "please wait…"
+		hints = "please wait… · esc cancel"
 	case screenResolve:
 		hints = "y/enter resolve these threads · n/esc keep them unresolved · " + k(config.ActionQuit) + " quit"
 	case screenDone:
@@ -293,21 +297,56 @@ func (m model) resolveView() string {
 	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
 }
 
+// manualSessionUnknown reports a manually entered session ID that no
+// discovery pass found. It is a warning, never a delivery guard.
+func (m model) manualSessionUnknown() bool {
+	if !m.pending.manual {
+		return false
+	}
+	for _, s := range m.sessions {
+		if s.ID == m.pending.sessionID {
+			return false
+		}
+	}
+	return true
+}
+
 func (m model) confirmSendView() string {
 	agentName := "unknown"
 	if m.chosen != nil {
 		agentName = m.chosen.Name()
 	}
-	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left,
+	rows := []string{
 		titleStyle.Render("Send these comments?"),
 		"",
 		dimStyle.Render(fmt.Sprintf("Agent: %s", agentName)),
 		dimStyle.Render(fmt.Sprintf("Session: %s", m.pending.sessionLabel)),
+	}
+	if m.manualSessionUnknown() {
+		rows = append(rows, errorStyle.Render("Warning: session ID not among discovered sessions"), "")
+	}
+	rows = append(rows, "", dimStyle.Render("Prompt to send:"), m.pending.prompt, "",
+		dimStyle.Render("y/enter send · esc cancel"))
+	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left, rows...))
+	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
+}
+
+func (m model) confirmPublishView() string {
+	p := m.publishPending
+	rows := []string{
+		titleStyle.Render("Publish these comments?"),
 		"",
-		dimStyle.Render("Prompt to send:"),
-		m.pending.prompt,
+		dimStyle.Render("PR: " + p.label),
+		dimStyle.Render(fmt.Sprintf("%d unresolved thread(s)", len(p.comments))),
 		"",
-		dimStyle.Render("y/enter send · esc cancel")))
+	}
+	width := max(20, m.width-12)
+	for _, c := range p.comments {
+		body := ansi.Truncate(displayText(strings.ReplaceAll(strings.TrimSpace(c.Body), "\n", " ")), width, "…")
+		rows = append(rows, dimStyle.Render(displayText(c.Path))+" "+dimStyle.Render(body))
+	}
+	rows = append(rows, "", dimStyle.Render("y/enter publish · esc/n cancel"))
+	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left, rows...))
 	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
 }
 
@@ -687,7 +726,8 @@ func (m *model) setDiffContent() {
 		highlights = wordHighlights(lines)
 	}
 	if m.sideBySide {
-		rendered, m.diffRowForLine = renderSideBySide(lines, f.Path, m.review, m.lineIdx, m.width, highlights)
+		_, center, _, _ := m.paneWidths()
+		rendered, m.diffRowForLine = renderSideBySide(lines, f.Path, m.review, m.lineIdx, center, highlights)
 	} else {
 		m.diffRowForLine = nil
 		for i, l := range lines {

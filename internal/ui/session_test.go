@@ -297,3 +297,59 @@ func TestSessionFilterBackspaceAndQuitKey(t *testing.T) {
 		t.Errorf("visible = %v, want q appended to the active filter", got)
 	}
 }
+
+func TestSessionFilterStartsWithSlashAndManualIDNeedsEmptyFilter(t *testing.T) {
+	m := sessionPicker(t,
+		agent.Session{ID: "ses_aaa", Title: "fix auth bug"},
+		agent.Session{ID: "ses_bbb", Title: "add docs"},
+	)
+
+	m = send(m, tea.KeyPressMsg{Code: '/', Text: "/"})
+	if m.sessionFilter != "" || m.screen != screenSession {
+		t.Fatalf("slash: filter = %q, screen = %v", m.sessionFilter, m.screen)
+	}
+	m = press(m, 'i')
+	if m.screen != screenSession || m.sessionFilter != "i" {
+		t.Fatalf("i with filter active: screen = %v, filter = %q", m.screen, m.sessionFilter)
+	}
+	m = press(m, 's')
+	if m.sessionFilter != "is" {
+		t.Fatalf("active filter did not accept a bound key: %q", m.sessionFilter)
+	}
+
+	m = send(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.sessionFilter != "" {
+		t.Fatalf("filter not cleared: %q", m.sessionFilter)
+	}
+	m = press(m, 'i')
+	if m.screen != screenSessionID {
+		t.Fatalf("i with empty filter: screen = %v, want session ID input", m.screen)
+	}
+}
+
+func TestSessionFooterDescribesFilterAndManualID(t *testing.T) {
+	m := sessionPicker(t)
+	hints := m.footerHints()
+	for _, want := range []string{"/", "type to filter", "i manual ID"} {
+		if !strings.Contains(hints, want) {
+			t.Fatalf("session footer missing %q: %s", want, hints)
+		}
+	}
+}
+
+func TestSessionDisplaysStripControlCharacters(t *testing.T) {
+	evil := "ses_\x1b]52;c;payload\x07"
+	m := sessionPicker(t, agent.Session{ID: evil, Title: "fix \x1b[31mauth"})
+	m.buildSessionItems()
+	for _, item := range m.sessionList.Items() {
+		c := item.(choice)
+		for _, field := range []string{c.title, c.desc} {
+			if strings.ContainsAny(field, "\x1b\x07") {
+				t.Fatalf("session row kept a control character: %q", field)
+			}
+		}
+	}
+	if got := sessionTitle(evil); strings.ContainsAny(got, "\x1b\x07") {
+		t.Fatalf("manual session label kept a control character: %q", got)
+	}
+}
