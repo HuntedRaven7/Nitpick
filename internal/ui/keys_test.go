@@ -69,7 +69,7 @@ func TestNewerKeysInFooterAndHelp(t *testing.T) {
 	m := helpTestModel(t)
 	hints := m.footerHints()
 	help := press(m, '?').View().Content
-	for _, want := range []string{"t watch", "E editor", "X export"} {
+	for _, want := range []string{"t watch", "E editor", "X export", "C copy", "S side-by-side"} {
 		if !strings.Contains(hints, want) {
 			t.Fatalf("footer hints missing %q: %s", want, hints)
 		}

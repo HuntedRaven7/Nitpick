@@ -115,6 +115,9 @@ func (m model) headerView() string {
 	if m.wordDiff && !m.fileView {
 		line += "  " + accentStyle.Render("WORD DIFF")
 	}
+	if m.sideBySide && !m.fileView {
+		line += "  " + accentStyle.Render("SIDE BY SIDE")
+	}
 	if m.watch {
 		line += "  " + accentStyle.Render("WATCH ON")
 	}
@@ -174,16 +177,16 @@ func (m model) footerHints() string {
 				k(config.ActionNextFile) + "/" + k(config.ActionPrevFile) + " files · type / + path to filter · esc clear · " +
 				k(config.ActionNextUnresolved) + " next unresolved · " + k(config.ActionAddComment) + " comment · " + k(config.ActionReply) + " reply · " +
 				k(config.ActionToggleResolve) + " resolve · " + k(config.ActionResolveAll) + " resolve all · " + k(config.ActionEditComment) + " edit · " +
-				k(config.ActionDeleteComment) + " delete · " + k(config.ActionFileActions) + " actions · " + k(config.ActionEditor) + " editor · " + k(config.ActionExport) + " export · " + k(config.ActionDrafts) + " drafts · " +
+				k(config.ActionDeleteComment) + " delete · " + k(config.ActionFileActions) + " actions · " + k(config.ActionEditor) + " editor · " + k(config.ActionExport) + " export · " + k(config.ActionClipboard) + " copy · " + k(config.ActionDrafts) + " drafts · " +
 				k(config.ActionSend) + " send" + publishHint + " · " + k(config.ActionQuit) + " quit"
 		} else {
-			hints = k(config.ActionMoveDown) + "/" + k(config.ActionMoveUp) + " diff lines · " + k(config.ActionWordDiff) + " word diff · " + k(config.ActionWatch) + " watch · " +
+			hints = k(config.ActionMoveDown) + "/" + k(config.ActionMoveUp) + " diff lines · " + k(config.ActionWordDiff) + " word diff · " + k(config.ActionSideBySide) + " side-by-side · " + k(config.ActionWatch) + " watch · " +
 				k(config.ActionCommentDown) + "/" + k(config.ActionCommentUp) + " or wheel scroll comments · enter open file · " +
 				kp(config.ActionHalfPageDown, config.ActionHalfPageUp) + " half page · " + k(config.ActionGoTop) + "/" + k(config.ActionGoBottom) + " top/bottom · " +
 				k(config.ActionNextFile) + "/" + k(config.ActionPrevFile) + " files · type / + path to filter · esc clear · " +
 				k(config.ActionNextUnresolved) + " next unresolved · " + k(config.ActionAddComment) + " comment · " + k(config.ActionReply) + " reply · " +
 				k(config.ActionToggleResolve) + " resolve · " + k(config.ActionResolveAll) + " resolve all · " + k(config.ActionEditComment) + " edit · " +
-				k(config.ActionDeleteComment) + " delete · " + k(config.ActionFileActions) + " actions · " + k(config.ActionEditor) + " editor · " + k(config.ActionExport) + " export · " + k(config.ActionDrafts) + " drafts · " +
+				k(config.ActionDeleteComment) + " delete · " + k(config.ActionFileActions) + " actions · " + k(config.ActionEditor) + " editor · " + k(config.ActionExport) + " export · " + k(config.ActionClipboard) + " copy · " + k(config.ActionDrafts) + " drafts · " +
 				k(config.ActionSend) + " send" + publishHint + " · " + k(config.ActionQuit) + " quit"
 		}
 	case screenFileAction:
@@ -585,6 +588,7 @@ func (m *model) setDiffContent() {
 	f, ok := m.currentFile()
 	lines := m.currentLines()
 	if !ok || len(lines) == 0 {
+		m.diffRowForLine = nil
 		m.vp.SetContent(dimStyle.Render("No differable lines in this file."))
 		m.vp.GotoTop()
 		return
@@ -594,12 +598,17 @@ func (m *model) setDiffContent() {
 	if m.wordDiff {
 		highlights = wordHighlights(lines)
 	}
-	for i, l := range lines {
-		marker := threadMarker(m.review.At(f.Path, l.NewNo))
-		if m.wordDiff {
-			rendered = append(rendered, renderDiffLine(l, i == m.lineIdx, marker, m.width/3, highlights[i]))
-		} else {
-			rendered = append(rendered, renderDiffLine(l, i == m.lineIdx, marker, m.width/3))
+	if m.sideBySide {
+		rendered, m.diffRowForLine = renderSideBySide(lines, f.Path, m.review, m.lineIdx, m.width, highlights)
+	} else {
+		m.diffRowForLine = nil
+		for i, l := range lines {
+			marker := threadMarker(m.review.At(f.Path, l.NewNo))
+			if m.wordDiff {
+				rendered = append(rendered, renderDiffLine(l, i == m.lineIdx, marker, m.width/3, highlights[i]))
+			} else {
+				rendered = append(rendered, renderDiffLine(l, i == m.lineIdx, marker, m.width/3))
+			}
 		}
 	}
 	m.vp.SetContent(strings.Join(rendered, "\n"))
