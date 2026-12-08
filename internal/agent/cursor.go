@@ -112,12 +112,29 @@ func cursorArgs(sessionID, promptPath string) []string {
 	return append(args, "--yolo")
 }
 
-func cursorLegacyArgs(sessionID, promptPath string) []string {
+func cursorLegacyArgs(sessionID, dir, promptPath string) []string {
 	args := []string{"cursor-agent", "-p"}
 	if sessionID != "" {
 		args = append(args, "--resume", sessionID)
 	}
+	args = append(args, "--add-dir", dir)
 	return append(args, "Treat the file at "+promptPath+" as the complete review prompt and carry it out. Do not modify that file.")
+}
+
+// cursorLegacyPromptFile keeps the prompt outside the working tree so an agent
+// does not mistake it for part of the review. os.MkdirTemp uses mode 0700.
+func cursorLegacyPromptFile(prompt string) (string, func(), error) {
+	dir, err := os.MkdirTemp("", "nitpick-cursor-*")
+	if err != nil {
+		return "", nil, err
+	}
+	cleanup := func() { _ = os.RemoveAll(dir) }
+	path, _, err := writePromptFile(dir, prompt)
+	if err != nil {
+		cleanup()
+		return "", nil, err
+	}
+	return path, cleanup, nil
 }
 
 func cursorSupportsPromptFile() bool {
@@ -159,12 +176,12 @@ func cursorSupportsPromptFile() bool {
 
 func (Cursor) Send(ctx context.Context, repoRoot, sessionID, prompt string) error {
 	if !cursorSupportsPromptFile() {
-		path, cleanup, err := writePromptFile(repoRoot, prompt)
+		path, cleanup, err := cursorLegacyPromptFile(prompt)
 		if err != nil {
 			return err
 		}
 		defer cleanup()
-		_, err = runHarness(ctx, repoRoot, cursorLegacyArgs(sessionID, path)...)
+		_, err = runHarness(ctx, repoRoot, cursorLegacyArgs(sessionID, filepath.Dir(path), path)...)
 		return err
 	}
 	path, cleanup, err := writePromptFile(os.TempDir(), prompt)
@@ -178,11 +195,11 @@ func (Cursor) Send(ctx context.Context, repoRoot, sessionID, prompt string) erro
 
 func (Cursor) SendStream(ctx context.Context, repoRoot, sessionID, prompt string) (*Stream, error) {
 	if !cursorSupportsPromptFile() {
-		path, cleanup, err := writePromptFile(repoRoot, prompt)
+		path, cleanup, err := cursorLegacyPromptFile(prompt)
 		if err != nil {
 			return nil, err
 		}
-		stream, err := runHarnessStream(ctx, repoRoot, cursorLegacyArgs(sessionID, path)...)
+		stream, err := runHarnessStream(ctx, repoRoot, cursorLegacyArgs(sessionID, filepath.Dir(path), path)...)
 		if err != nil {
 			cleanup()
 			return nil, err
