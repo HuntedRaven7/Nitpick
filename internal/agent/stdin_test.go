@@ -104,7 +104,7 @@ func TestArgvHarnessesKeepPromptOnCommandLine(t *testing.T) {
 	t.Setenv("NITPICK_TEST_ARGS_LOG", argsLog)
 	t.Setenv("NITPICK_TEST_STDIN_LOG", stdinLog)
 
-	for _, h := range []Harness{Opencode{}, Cursor{}, Kilo{}, Windsurf{}, Aider{}, Continue{}} {
+	for _, h := range []Harness{Cursor{}, Windsurf{}, Aider{}} {
 		if err := h.Send(context.Background(), t.TempDir(), "ses_42", promptSentinel); err != nil {
 			t.Fatalf("%s.Send: %v", h.ID(), err)
 		}
@@ -114,7 +114,7 @@ func TestArgvHarnessesKeepPromptOnCommandLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(args)), "\n")
-	if len(lines) != 6 {
+	if len(lines) != 3 {
 		t.Fatalf("got %d commands: %q", len(lines), lines)
 	}
 	for i, line := range lines {

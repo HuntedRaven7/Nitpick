@@ -62,19 +62,19 @@ func (Kilo) ListSessions(repoRoot string) ([]Session, error) {
 	return sessions, nil
 }
 
-func kiloArgs(sessionID, prompt string) []string {
+func kiloArgs(sessionID string) []string {
 	args := []string{"kilo", "run"}
 	if sessionID != "" {
 		args = append(args, "--session", sessionID)
 	}
-	return append(args, prompt)
+	return args
 }
 
 func (Kilo) Send(ctx context.Context, repoRoot, sessionID, prompt string) error {
-	_, err := runHarness(ctx, repoRoot, kiloArgs(sessionID, prompt)...)
+	_, err := runHarnessWithStdin(ctx, repoRoot, prompt, kiloArgs(sessionID)...)
 	return err
 }
 
 func (Kilo) SendStream(ctx context.Context, repoRoot, sessionID, prompt string) (*Stream, error) {
-	return runHarnessStream(ctx, repoRoot, kiloArgs(sessionID, prompt)...)
+	return runHarnessWithStdinStream(ctx, repoRoot, prompt, kiloArgs(sessionID)...)
 }

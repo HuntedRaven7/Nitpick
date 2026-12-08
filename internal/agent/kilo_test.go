@@ -109,7 +109,7 @@ func TestKiloDetectAndSend(t *testing.T) {
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
 	want := []string{
 		"run --session ses_42",
-		"run hello",
+		"run",
 		"run --session ses_42",
 	}
 	if len(lines) != len(want) {

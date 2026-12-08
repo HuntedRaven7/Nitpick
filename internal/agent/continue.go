@@ -115,20 +115,20 @@ func continueSessionsIn(base, repoRoot string) ([]Session, error) {
 
 // Send resumes a specific session headlessly. cn only offers --resume for the
 // most recent session; --fork <sessionId> reads that session's history.
-func continueArgs(sessionID, prompt string) []string {
-	args := []string{"cn", "-p"}
+// -p reads the prompt from stdin and must be the last argument.
+func continueArgs(sessionID string) []string {
+	args := []string{"cn"}
 	if sessionID != "" {
 		args = append(args, "--fork", sessionID)
 	}
-	args = append(args, prompt)
-	return args
+	return append(args, "-p")
 }
 
 func (Continue) Send(ctx context.Context, repoRoot, sessionID, prompt string) error {
-	_, err := runHarness(ctx, repoRoot, continueArgs(sessionID, prompt)...)
+	_, err := runHarnessWithStdin(ctx, repoRoot, prompt, continueArgs(sessionID)...)
 	return err
 }
 
 func (Continue) SendStream(ctx context.Context, repoRoot, sessionID, prompt string) (*Stream, error) {
-	return runHarnessStream(ctx, repoRoot, continueArgs(sessionID, prompt)...)
+	return runHarnessWithStdinStream(ctx, repoRoot, prompt, continueArgs(sessionID)...)
 }
