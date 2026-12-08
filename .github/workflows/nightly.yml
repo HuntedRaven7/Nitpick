@@ -28,7 +28,7 @@ jobs:
             echo "::error::nightly branch could not be merged from main; resolve manually"
             exit 1
           fi
-          git push origin HEAD:nightly
+          git push origin HEAD:refs/heads/nightly
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
