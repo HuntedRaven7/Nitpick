@@ -80,7 +80,7 @@ func claudeSessionsIn(base, repoRoot string) ([]Session, error) {
 			}
 			sessions = append(sessions, Session{
 				ID:        strings.TrimSuffix(filepath.Base(path), ".jsonl"),
-				Title:     title,
+				Title:     sanitizeTitle(title),
 				Directory: cwd,
 				UpdatedAt: updated,
 			})

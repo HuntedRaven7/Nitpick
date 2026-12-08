@@ -71,7 +71,7 @@ func cursorSessionsIn(base, repoRoot string) ([]Session, error) {
 			}
 			sessions = append(sessions, Session{
 				ID:        id,
-				Title:     title,
+				Title:     sanitizeTitle(title),
 				Directory: repoRoot,
 				UpdatedAt: fileTime(path),
 			})

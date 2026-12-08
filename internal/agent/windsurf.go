@@ -65,7 +65,7 @@ func windsurfSessionsIn(base, repoRoot string) ([]Session, error) {
 		}
 		sessions = append(sessions, Session{
 			ID:        id,
-			Title:     "Cascade session " + id,
+			Title:     sanitizeTitle("Cascade session " + id),
 			Directory: dir,
 			UpdatedAt: info.ModTime(),
 		})

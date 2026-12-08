@@ -81,6 +81,7 @@ func (h pluginHarness) ListSessions(repoRoot string) ([]Session, error) {
 		if title == "" {
 			title = s.ID
 		}
+		title = sanitizeTitle(title)
 		sessions = append(sessions, Session{
 			ID:        s.ID,
 			Title:     title,

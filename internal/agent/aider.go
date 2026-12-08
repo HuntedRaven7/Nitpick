@@ -44,7 +44,7 @@ func (Aider) ListSessions(repoRoot string) ([]Session, error) {
 	}
 	return []Session{{
 		ID:        aiderSessionID,
-		Title:     aiderChatTitle(path),
+		Title:     sanitizeTitle(aiderChatTitle(path)),
 		Directory: repoRoot,
 		UpdatedAt: info.ModTime(),
 	}}, nil

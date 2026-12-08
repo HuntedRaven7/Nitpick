@@ -60,7 +60,7 @@ func (Cline) ListSessions(repoRoot string) ([]Session, error) {
 		if title == "" {
 			title = shortTitle(s.Prompt, 64)
 		}
-		sessions = append(sessions, Session{ID: s.SessionID, Title: title, Directory: dir, UpdatedAt: updated})
+		sessions = append(sessions, Session{ID: s.SessionID, Title: sanitizeTitle(title), Directory: dir, UpdatedAt: updated})
 	}
 	sortSessions(sessions)
 	return sessions, nil

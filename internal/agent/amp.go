@@ -81,7 +81,7 @@ func ampSessionsIn(base, repoRoot string) ([]Session, error) {
 		}
 		sessions = append(sessions, Session{
 			ID:        raw.ID,
-			Title:     title,
+			Title:     sanitizeTitle(title),
 			Directory: dir,
 			UpdatedAt: updated,
 		})

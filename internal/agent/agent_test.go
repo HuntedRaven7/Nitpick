@@ -53,6 +53,31 @@ func TestCodexSessionsIn(t *testing.T) {
 		t.Errorf("session = %+v", sessions[0])
 	}
 }
+func TestSessionTitlesStripTerminalControls(t *testing.T) {
+	root := t.TempDir()
+	claudeBase := t.TempDir()
+	writeSession(t, filepath.Join(claudeBase, "-repo", "ctrl.jsonl"), `{"type":"summary","summary":"Fix \u001b]52;c;cGF5bG9hZA==\u0007the \u00e9\ue0b0 parser"}
+{"type":"user","message":{"role":"user","content":[{"type":"text","text":"irrelevant"}]},"cwd":"`+root+`"}`+"\n")
+	claudeSessions, err := claudeSessionsIn(claudeBase, root)
+	if err != nil || len(claudeSessions) != 1 {
+		t.Fatalf("claude sessions = %v, %v", claudeSessions, err)
+	}
+	if want := "Fix ]52;c;cGF5bG9hZA==the \u00e9\ue0b0 parser"; claudeSessions[0].Title != want {
+		t.Errorf("claude title = %q, want %q", claudeSessions[0].Title, want)
+	}
+
+	codexBase := t.TempDir()
+	writeSession(t, filepath.Join(codexBase, "2026", "rollout.jsonl"), `{"type":"session_meta","payload":{"id":"codex-ctrl","cwd":"`+root+`","timestamp":"2026-01-02T03:04:05Z"}}
+{"type":"event_msg","payload":{"type":"user_message","message":"Fix \u001b]52;c;cGF5bG9hZA==\u0007the \u009fparser \u00e9\ue0b0"}}
+`)
+	codexSessions, err := codexSessionsIn(codexBase, root)
+	if err != nil || len(codexSessions) != 1 {
+		t.Fatalf("codex sessions = %v, %v", codexSessions, err)
+	}
+	if want := "Fix ]52;c;cGF5bG9hZA==the parser \u00e9\ue0b0"; codexSessions[0].Title != want {
+		t.Errorf("codex title = %q, want %q", codexSessions[0].Title, want)
+	}
+}
 
 func TestPiSessionsIn(t *testing.T) {
 	root := t.TempDir()

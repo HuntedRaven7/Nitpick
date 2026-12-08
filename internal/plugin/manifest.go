@@ -74,6 +74,8 @@ func ReadManifest(dir string) (Manifest, error) {
 	if err := json.Unmarshal(data, &m); err != nil {
 		return Manifest{}, fmt.Errorf("%s: %w", ManifestFileName, err)
 	}
+	m.Name = SanitizeDisplayText(m.Name)
+	m.Icon = SanitizeDisplayText(m.Icon)
 	if err := m.Validate(); err != nil {
 		return Manifest{}, fmt.Errorf("%s: %w", ManifestFileName, err)
 	}

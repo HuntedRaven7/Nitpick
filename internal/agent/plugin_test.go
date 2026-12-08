@@ -145,12 +145,17 @@ func TestPluginSendAndStream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	line, err := stream.ReadLine()
-	if err != nil && err != io.EOF {
-		t.Fatal(err)
-	}
-	if !strings.Contains(line, "delivered ses-1") {
-		t.Fatalf("stream line = %q", line)
+	for {
+		line, err := stream.ReadLine()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(line, "delivered ses-1") {
+			t.Fatalf("stream line = %q", line)
+		}
 	}
 	if err := stream.Close(); err != nil {
 		t.Fatal(err)
@@ -178,5 +183,39 @@ func TestPluginIgnoresBrokenAndShadowingManifests(t *testing.T) {
 	}
 	if len(pluginHarnesses()) != 0 {
 		t.Fatal("broken or shadowing plugins should not produce harnesses")
+	}
+}
+func TestPluginDisplayTextSanitized(t *testing.T) {
+	installStubPlugin(t, `{"id":"stubagent","name":"Stub \u001b]52;c;cGF5bG9hZA==\u0007Agent","icon":"\u001b[31m\ue0b0","command":"bin/stub.sh","protocol":1}`)
+	h, ok := findHarness(Detected(), "stubagent")
+	if !ok {
+		t.Fatalf("plugin not detected: %+v", Detected())
+	}
+	if h.Name() != "Stub ]52;c;cGF5bG9hZA==Agent" || h.Icon() != "[31m\ue0b0" {
+		t.Fatalf("plugin harness name = %q, icon = %q", h.Name(), h.Icon())
+	}
+}
+
+func TestPluginSessionTitleSanitized(t *testing.T) {
+	root := t.TempDir()
+	dir := t.TempDir()
+	session := `{"id":"ses-1","title":"Fix \u001b]52;c;cGF5bG9hZA==\u0007the \u009fparser \u00e9\ue0b0","directory":"` + root + `","updated_at":"2026-01-02T03:04:05Z"}`
+	script := `#!/bin/sh
+printf '%s\n' '[` + session + `]'
+`
+	path := filepath.Join(dir, "sessions.sh")
+	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h := pluginHarness{
+		Plugin: plugin.Plugin{Manifest: plugin.Manifest{ID: "stubagent"}, Dir: dir},
+		path:   path,
+	}
+	sessions, err := h.ListSessions(root)
+	if err != nil || len(sessions) != 1 {
+		t.Fatalf("sessions = %v, %v", sessions, err)
+	}
+	if want := "Fix ]52;c;cGF5bG9hZA==the parser \u00e9\ue0b0"; sessions[0].Title != want {
+		t.Errorf("plugin title = %q, want %q", sessions[0].Title, want)
 	}
 }

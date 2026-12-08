@@ -153,3 +153,40 @@ func TestSendStreamCommands(t *testing.T) {
 		}
 	}
 }
+func TestRunHarnessStreamCloseCancelsPendingOutput(t *testing.T) {
+	bin := t.TempDir()
+	script := "#!/bin/sh\nprintf 'first\\n'\nexec sleep 30\n"
+	if err := os.WriteFile(filepath.Join(bin, "stalling-agent"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	stream, err := runHarnessStream(context.Background(), t.TempDir(), "stalling-agent", "run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	line, err := stream.ReadLine()
+	if err != nil || line != "first\n" {
+		t.Fatalf("first line = %q, err = %v", line, err)
+	}
+
+	done := make(chan error, 1)
+	start := time.Now()
+	go func() { done <- stream.Close() }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+		elapsed := time.Since(start)
+		t.Logf("Close cancelled the pending delivery in %v", elapsed)
+		if elapsed > 2*time.Second {
+			t.Fatalf("Close took %v, want under 2s", elapsed)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Close did not cancel the pending delivery within 2s")
+	}
+	if state := stream.cmd.ProcessState; state == nil {
+		t.Fatal("process was not reaped")
+	}
+}
