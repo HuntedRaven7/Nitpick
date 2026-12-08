@@ -145,6 +145,26 @@ func TestConfigCheckMissingAndInvalid(t *testing.T) {
 	}
 }
 
+func TestSubcommandDoctor(t *testing.T) {
+	path, fix, err := subcommandDoctor([]string{"--config", "/tmp/custom.toml", "--fix"}, "/default.toml")
+	if err != nil || path != "/tmp/custom.toml" || !fix {
+		t.Fatalf("path = %q, fix = %v, err = %v", path, fix, err)
+	}
+	path, fix, err = subcommandDoctor(nil, "/default.toml")
+	if err != nil || path != "/default.toml" || fix {
+		t.Fatalf("path = %q, fix = %v, err = %v", path, fix, err)
+	}
+	if _, _, err := subcommandDoctor([]string{"--bogus"}, "/default.toml"); err == nil {
+		t.Fatal("expected an error for an unknown doctor flag")
+	}
+	if _, _, err := subcommandDoctor([]string{"extra"}, "/default.toml"); err == nil {
+		t.Fatal("expected an error for an extra argument")
+	}
+	if _, _, err := subcommandDoctor([]string{"--help"}, "/default.toml"); !errors.Is(err, flag.ErrHelp) {
+		t.Fatalf("help error = %v, want flag.ErrHelp", err)
+	}
+}
+
 func TestSubcommandConfig(t *testing.T) {
 	got, err := subcommandConfig("doctor", []string{"--config", "/tmp/custom.toml"}, "/default.toml")
 	if err != nil || got != "/tmp/custom.toml" {

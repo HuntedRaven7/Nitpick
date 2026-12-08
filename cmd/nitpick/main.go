@@ -29,6 +29,7 @@ func main() {
 	dryRun, addPlugin := flags.dryRun, flags.addPlugin
 	listPlugins, removePlugin := flags.listPlugins, flags.removePlugin
 	exportFlag, versionFlag := flags.export, flags.version
+	logFile := flags.logFile
 
 	if err := fs.Parse(os.Args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -36,6 +37,13 @@ func main() {
 		}
 		os.Exit(2)
 	}
+	var logErr error
+	diag, logErr = openDiagnostics(*logFile)
+	if logErr != nil {
+		fmt.Fprintln(os.Stderr, "nitpick:", logErr)
+		os.Exit(2)
+	}
+	diag.log("info", "start", map[string]any{"args": os.Args[1:]})
 	if *versionFlag {
 		fmt.Println(versionLine())
 		return
@@ -52,21 +60,36 @@ func main() {
 		pluginActions++
 	}
 	if pluginActions > 0 {
+		diag.log("info", "plugin", map[string]any{"add": *addPlugin, "list": *listPlugins, "remove": *removePlugin})
 		pluginCommand(*addPlugin, *listPlugins, *removePlugin)
 		return
 	}
 
 	if args := fs.Args(); len(args) > 0 {
 		switch args[0] {
-		case "doctor":
-			path, err := subcommandConfig("doctor", args[1:], *configFlag)
+		case "init":
+			path, err := subcommandConfig("init", args[1:], *configFlag)
 			if err != nil {
 				if errors.Is(err, flag.ErrHelp) {
 					return
 				}
 				fail(err)
 			}
-			runDoctor(path, os.Stdout)
+			diag.log("info", "init", map[string]any{"config": path})
+			if err := runInit(path, osFS{}, os.Stdout); err != nil {
+				fail(err)
+			}
+			return
+		case "doctor":
+			path, fix, err := subcommandDoctor(args[1:], *configFlag)
+			if err != nil {
+				if errors.Is(err, flag.ErrHelp) {
+					return
+				}
+				fail(err)
+			}
+			diag.log("info", "doctor", map[string]any{"config": path, "fix": fix})
+			runDoctorOptions(path, fix, osFS{}, os.Stdout)
 			return
 		case "config":
 			if len(args) < 2 || args[1] != "check" {
@@ -109,6 +132,7 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
+	diag.log("info", "config", map[string]any{"path": *configFlag})
 	cfg.Apply()
 
 	sourceFlagValue := *sourceFlag
@@ -129,6 +153,7 @@ func main() {
 	default:
 		fail(fmt.Errorf("unknown --source %q (want working-tree, staged, ref, or pr)", sourceFlagValue))
 	}
+	diag.log("info", "source", map[string]any{"source": sourceFlagValue})
 
 	draftPath := *reviewFlag
 	if draftPath == "" {
@@ -178,6 +203,7 @@ func main() {
 	m.SetEditor(cfg.Editor)
 
 	p := tea.NewProgram(m)
+	diag.log("info", "tui", map[string]any{"draft": draftPath, "dry_run": *dryRun})
 	if _, err := p.Run(); err != nil {
 		fail(err)
 	}
@@ -201,6 +227,26 @@ func subcommandConfig(name string, args []string, fallback string) (string, erro
 		return "", fmt.Errorf("%s: unexpected argument %q", name, rest[0])
 	}
 	return *path, nil
+}
+
+// subcommandDoctor parses the doctor subcommand's flags. It mirrors
+// subcommandConfig so `--config` works before or after the command.
+func subcommandDoctor(args []string, fallback string) (string, bool, error) {
+	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	path := fs.String("config", fallback, "path to the TOML config file")
+	fix := fs.Bool("fix", false, "repair safe problems and report the rest")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			writeHelp(os.Stdout)
+			return "", false, flag.ErrHelp
+		}
+		return "", false, err
+	}
+	if rest := fs.Args(); len(rest) > 0 {
+		return "", false, fmt.Errorf("doctor: unexpected argument %q", rest[0])
+	}
+	return *path, *fix, nil
 }
 
 // pluginCommand handles plugin management before repo-root resolution, so
@@ -247,6 +293,7 @@ func pluginURL(add string) bool {
 }
 
 func fail(err error) {
+	diag.log("error", "fatal", map[string]any{"error": err.Error()})
 	fmt.Fprintln(os.Stderr, "nitpick:", err)
 	os.Exit(1)
 }
