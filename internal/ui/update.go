@@ -384,12 +384,27 @@ func (m *model) updateRef(key string) (tea.Model, tea.Cmd) {
 }
 
 // keyText extracts a printable character from a key press without letting
-// special keys leak into the ref buffer.
+// special keys leak into text buffers. Bubble Tea reports shifted keys as
+// shift+x; the shifted character is the text the reviewer typed.
 func keyText(key string) string {
 	if len(key) == 1 && key[0] >= ' ' && key[0] <= '~' {
 		return key
 	}
-	return ""
+	if !strings.HasPrefix(key, "shift+") || len(key) != len("shift+")+1 {
+		return ""
+	}
+	c := key[len("shift+"):][0]
+	if c >= 'A' && c <= 'Z' {
+		return string(c)
+	}
+	if c >= 'a' && c <= 'z' {
+		return strings.ToUpper(string(c))
+	}
+	return map[byte]string{
+		'`': "~", '1': "!", '2': "@", '3': "#", '4': "$", '5': "%", '6': "^",
+		'7': "&", '8': "*", '9': "(", '0': ")", '-': "_", '=': "+",
+		'[': "{", ']': "}", '\\': "|", ';': ":", '\'': "\"", ',': "<", '.': ">", '/': "?",
+	}[c]
 }
 
 // reviewCommandKey reports whether text is bound to a command. Bound keys

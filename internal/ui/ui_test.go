@@ -452,8 +452,8 @@ func TestShiftedPrintableKeysReachTextInputs(t *testing.T) {
 	m = helpTestModel(t)
 	m = press(m, '/')
 	m = pressShift(m, 'Y')
-	if m.searchBuf != "Y" {
-		t.Fatalf("search = %q, want Y", m.searchBuf)
+	if m.searchBuf != "/Y" {
+		t.Fatalf("search = %q, want /Y", m.searchBuf)
 	}
 
 	m = sessionPicker(t, agent.Session{ID: "ses_1", Title: "fix auth bug"})
