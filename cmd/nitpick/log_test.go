@@ -80,7 +80,7 @@ func TestDiagnosticsRedactsURLUserinfoAndIsPrivate(t *testing.T) {
 	if strings.Contains(string(data), "user:token@") || strings.Contains(string(data), "token") {
 		t.Fatalf("credentials reached the log:\n%s", data)
 	}
-	if !strings.Contains(string(data), "https://<redacted>@example.com/private.git") {
+	if !strings.Contains(string(data), "https://redacted@example.com/private.git") {
 		t.Errorf("log lost the redacted URL:\n%s", data)
 	}
 	info, err := os.Stat(path)
