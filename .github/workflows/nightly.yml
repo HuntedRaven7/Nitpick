@@ -23,7 +23,7 @@ jobs:
           set -euo pipefail
           git config user.name "Quinn Groves"
           git config user.email robin@obsidianos.xyz
-          git fetch origin main
+          git fetch origin +refs/heads/main:refs/remotes/origin/main
           if ! git merge --no-edit origin/main; then
             echo "::error::nightly branch could not be merged from main; resolve manually"
             exit 1
