@@ -20,7 +20,10 @@ const ManifestFileName = "manifest.json"
 // ProtocolVersion is the only external-command protocol version this build speaks.
 const ProtocolVersion = 1
 
-var idPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+var (
+	idPattern     = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+	commitPattern = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
+)
 
 // Manifest is the contract stored in a plugin repository.
 type Manifest struct {
@@ -29,6 +32,9 @@ type Manifest struct {
 	Icon     string `json:"icon,omitempty"`
 	Command  string `json:"command"`
 	Protocol int    `json:"protocol,omitempty"`
+	// Source and Commit pin a remote install; both are empty for local installs.
+	Source string `json:"source,omitempty"`
+	Commit string `json:"commit,omitempty"`
 }
 
 // Plugin is an installed manifest and the directory it was installed into.
@@ -79,6 +85,15 @@ func normalize(m *Manifest) {
 	if m.Protocol == 0 {
 		m.Protocol = ProtocolVersion
 	}
+}
+
+// writeManifest stores m as the manifest in dir.
+func writeManifest(dir string, m Manifest) error {
+	data, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, ManifestFileName), append(data, '\n'), 0o644)
 }
 
 func sameManifest(a, b Manifest) bool {

@@ -41,7 +41,7 @@ Output flags:
 
 Config and plugin flags:
   --config <path>       TOML config file (default: user config directory)
-  --add-plugin <path>   install an agent plugin from a local git repository
+  --add-plugin <src>    install an agent plugin from a local git repository or https URL
   --list-plugins        list installed agent plugins
   --remove-plugin <id>  remove an installed agent plugin
 

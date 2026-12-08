@@ -30,7 +30,7 @@ func registerFlags(fs *flag.FlagSet) cliFlags {
 		review:       fs.String("review", "", "path to the saved review draft"),
 		config:       fs.String("config", config.DefaultPath(), "path to the TOML config file"),
 		dryRun:       fs.Bool("dry-run", false, "build the prompt but do not send it to an agent"),
-		addPlugin:    fs.String("add-plugin", "", "install an agent plugin from a local git repository"),
+		addPlugin:    fs.String("add-plugin", "", "install an agent plugin from a local git repository or https URL"),
 		listPlugins:  fs.Bool("list-plugins", false, "list installed agent plugins"),
 		removePlugin: fs.String("remove-plugin", "", "remove an installed agent plugin by ID"),
 		export:       fs.String("export", "", "write export.md and export.patch into <dir> and exit"),
