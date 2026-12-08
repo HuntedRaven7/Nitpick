@@ -72,14 +72,15 @@ before it changes state.
 
 ## Delivery
 
-Each harness sets `cmd.Dir = repoRoot`. Resume, permission, and session flags stay in argv. The prompt goes on stdin where that CLI documents stdin prompt input. Claude's stdin-only path is inferred from its headless docs. Continue's `--fork <id>` flag is not verified by the cited docs.
+Each harness sets `cmd.Dir = repoRoot`. Resume, permission, and session flags stay in argv. A CLI that documents stdin prompt input reads the prompt from stdin. Aider, Windsurf/Devin, and current Cursor read a 0600 temp file whose path Nitpick passes in argv. Nitpick deletes that file after `Send` returns or when `Stream.Close` runs. Claude's stdin-only path is inferred from its headless docs. Continue's `--fork <id>` flag is not verified by the cited docs. A legacy Cursor CLI without `--prompt-file` still takes a positional prompt; a `cursor-agent --help` probe selects that path.
 
 | Prompt | Harnesses |
 | --- | --- |
-| stdin | `claude`, `codex`, `pi`, `copilot`, `cline`, `gemini`, `amp`, `roo` |
-| argv | `opencode`, `cursor`, `kilo`, `windsurf`, `aider`, `continue` |
+| stdin | `claude`, `codex`, `pi`, `copilot`, `cline`, `gemini`, `amp`, `roo`, `opencode`, `kilo`, `continue` |
+| temp file | `aider`, `windsurf`, `cursor` |
+| argv | `cursor` with a legacy CLI that has no `--prompt-file` |
 
-`roo` uses its documented NDJSON `--stdin-prompt-stream` command. Source links and both caveats are in [the evidence log](prompt-stdin-evidence.md). The Continue flag has a [reported issue](https://github.com/continuedev/continue/issues/13542).
+`roo` uses its documented NDJSON `--stdin-prompt-stream` command. Source links and the Claude, Continue, and legacy Cursor caveats are in [the evidence log](prompt-stdin-evidence.md). The Continue flag has a [reported issue](https://github.com/continuedev/continue/issues/13542).
 
 `--dry-run` prints the prompt instead of sending (used for safe local verification).
 

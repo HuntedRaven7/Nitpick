@@ -112,9 +112,9 @@ A comment made in file view stores its source line so the delivered prompt still
 ## Send comments
 
 Press `s` to open one session list with sessions from every detected agent, each marked with that agent's Nerd Font icon. The highlighted session determines both the agent and the conversation to resume; Nitpick formats the comments with the file, line number, and a short diff snippet, then runs that agent in print mode against the chosen session.
-`claude`, `codex`, `pi`, `copilot`, `cline`, `gemini`, `amp`, and `roo` read the review prompt from stdin. Another local user cannot read that prompt from the process argument list.
+Every built-in except legacy Cursor CLIs keeps the prompt out of the process argument list. Another local user cannot read it from `ps` or `/proc`.
 
-`opencode`, `cursor`, `kilo`, `windsurf`, `aider`, and `continue` still pass the prompt as an argument. Use a private machine, or a plugin whose `send` command reads the prompt from stdin, when the review is sensitive. [Prompt delivery evidence](docs/prompt-stdin-evidence.md) lists the source for each CLI. Claude's stdin-only path is inferred from its headless docs. Continue's `--fork <id>` flag is not verified by the cited evidence; see [issue 13542](https://github.com/continuedev/continue/issues/13542).
+`opencode`, `kilo`, and `continue` pipe the prompt to stdin. `aider`, Windsurf, and Devin read it from a 0600 temp file that Nitpick deletes after delivery. Cursor uses a prompt file when `cursor-agent --help` advertises `--prompt-file`. Older Cursor CLIs still receive a positional prompt, so use a private machine or a plugin whose `send` command reads stdin when the review is sensitive. [Prompt delivery evidence](docs/prompt-stdin-evidence.md) lists the source for each CLI. Claude's stdin-only path is inferred from its headless docs. Continue's `--fork <id>` flag is not verified by the cited evidence; see [issue 13542](https://github.com/continuedev/continue/issues/13542).
 
 The first entry in the session list is **New session**. It starts a fresh conversation instead of resuming one. Type in the session picker to filter the list by title or session ID; `enter` sends to the highlighted match and `esc` clears the filter. If discovery finds no sessions, press `i` in the session picker to type or paste a session ID directly.
 Each detected agent has its own **New session** entry, which starts a fresh conversation instead of resuming one. Press `i` to type or paste a session ID directly for the agent of the highlighted row.
@@ -123,20 +123,20 @@ Nitpick detects agents by looking for their binaries on `PATH`. Sessions come fr
 
 | Agent | Session source | Delivery command | Prompt |
 | --- | --- | --- | --- |
-| `opencode` | `opencode session list --format json` | `opencode run --session <id> <prompt>` | argv |
+| `opencode` | `opencode session list --format json` | `opencode run --session <id>` | stdin |
 | `claude` | `~/.claude/projects/**/*.jsonl` | `claude -p --resume <id> --permission-mode acceptEdits` | stdin |
 | `codex` | `~/.codex/sessions/**/*.jsonl` | `codex exec resume <id> -` | stdin |
 | `pi` | `~/.pi/agent/sessions/**/*.jsonl` | `pi --print --session <id>` | stdin |
 | `copilot` | `~/.copilot/session-state/<id>/{workspace.yaml,events.jsonl}` | `copilot --resume=<id>` | stdin |
 | `cline` | `cline history --json` | `cline --id <id>` | stdin |
-| `cursor` | `~/.cursor/projects/<workspace>/agent-transcripts/**/*.jsonl` | `cursor-agent -p --resume <id> <prompt>` | argv |
+| `cursor` | `~/.cursor/projects/<workspace>/agent-transcripts/**/*.jsonl` | `cursor-agent --prompt-file <file> --resume <id> --yolo` (legacy: `cursor-agent -p --resume <id> <prompt>`) | temp file (legacy: argv) |
 | `gemini` | `~/.gemini/tmp/<project>/chats/*.json` or `*.jsonl` | `gemini --approval-mode auto_edit --resume <id>` | stdin |
 | `amp` | `~/.local/share/amp/threads/*.json` | `amp threads continue <id> -x` | stdin |
-| `kilo` | `kilo session list --format json --all` | `kilo run --session <id> <prompt>` | argv |
+| `kilo` | `kilo session list --format json --all` | `kilo run --session <id>` | stdin |
 | `roo` | `~/.vscode-mock/global-storage/tasks/<id>/history_item.json` | `roo --print --session-id <id> --stdin-prompt-stream --output-format stream-json` | stdin (NDJSON) |
-| `windsurf` | `~/.codeium/windsurf/cascade/*.pb` | `windsurf --print --resume <id> <prompt>` | argv |
-| `aider` | `.aider.chat.history.md` | `aider --yes-always --restore-chat-history --chat-history-file .aider.chat.history.md --message <prompt>` | argv |
-| `continue` | `~/.continue/sessions/*.json` | `cn -p --fork <id> <prompt>` (`--fork` unverified) | argv |
+| `windsurf` | `~/.codeium/windsurf/cascade/*.pb` | `windsurf --print --resume <id> --prompt-file <file>` | temp file |
+| `aider` | `.aider.chat.history.md` | `aider --yes-always --restore-chat-history --chat-history-file .aider.chat.history.md --message-file <file>` | temp file |
+| `continue` | `~/.continue/sessions/*.json` | `cn --fork <id> -p` (`--fork` unverified) | stdin |
 
 Nitpick filters sessions to the repository root, including sessions started in subdirectories or through symlinks. A `New session` choice leaves out the resume flag.
 
@@ -216,7 +216,7 @@ Override a glyph when your font maps it differently, for example `NITPICK_ICON_P
 | `NITPICK_ROO_SESSION_DIR` | Override Roo task directory, default `~/.vscode-mock/global-storage/tasks` |
 | `NITPICK_WINDSURF_SESSION_DIR` | Override Cascade trajectory directory, default `~/.codeium/windsurf/cascade` |
 
-Aider keeps one chat per repository, so Nitpick lists it as a single session. Sending uses `aider --message <prompt>`, and resuming adds `--restore-chat-history`. The headless delivery adds `--yes-always` so aider never waits for confirmation.
+Aider keeps one chat per repository, so Nitpick lists it as a single session. Sending uses `aider --message-file <file>`, and resuming adds `--restore-chat-history`. The headless delivery adds `--yes-always` so aider never waits for confirmation.
 Gemini sessions live under `$GEMINI_CLI_HOME/tmp` when that variable is set, otherwise under `~/.gemini/tmp`. Session files carry a `projectHash` derived from the repository root, so sessions from other repositories are filtered out.
 
 Amp resumes local threads through `amp threads continue <id> -x`; threads that exist only on ampcode.com cannot be listed. Kilo's CLI is an OpenCode fork, so its session listing and `kilo run --session` flags follow OpenCode's shape. Roo reads the `history_item.json` metadata that the CLI writes beside each task. Windsurf Cascade trajectories are encrypted, so their workspace cannot be read locally: Nitpick attributes each local Cascade conversation to the repository being reviewed. Windsurf and Devin Desktop share a CLI; Nitpick detects `windsurf` first and falls back to `devin`. These CLI shapes are documented in each tool's docs but were not exercised against installed binaries here; adjust the flags with the project's issue tracker if a release changes them.
