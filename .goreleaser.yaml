@@ -65,5 +65,5 @@ homebrew_casks:
       name: homebrew-nitpick
       branch: main
     commit_author:
-      name: goreleaserbot
-      email: bot@users.noreply.github.com
+      name: Quinn Groves
+      email: robin@obsidianos.xyz
