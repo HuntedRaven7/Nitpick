@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -69,6 +70,73 @@ func TestDoctorReportsDiscoveryWithoutRunningAgents(t *testing.T) {
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatal("doctor executed an agent binary")
+	}
+}
+
+func TestDoctorFixCreatesMissingConfigDir(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("PATH", filepath.Join(tmp, "bin"))
+	t.Setenv("HOME", filepath.Join(tmp, "home"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	t.Setenv("NITPICK_PLUGIN_DIR", filepath.Join(tmp, "plugins"))
+	t.Setenv("HOMEBREW_PREFIX", "")
+
+	configPath := filepath.Join(tmp, "config", "nitpick", "config.toml")
+	fs := newStubFS()
+	var out bytes.Buffer
+	runDoctorOptions(configPath, true, fs, &out)
+	got := out.String()
+
+	if !fs.dirs[filepath.Dir(configPath)] {
+		t.Fatalf("config dir was not created: %v", fs.dirs)
+	}
+	for _, want := range []string{"Fixes:", "created config dir", filepath.Dir(configPath), "Not fixed:", "nitpick init"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("doctor --fix output omits %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestDoctorFixReportsWhatItCannotRepair(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("PATH", filepath.Join(tmp, "bin"))
+	t.Setenv("HOME", filepath.Join(tmp, "home"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	t.Setenv("NITPICK_PLUGIN_DIR", filepath.Join(tmp, "plugins"))
+	t.Setenv("HOMEBREW_PREFIX", "")
+
+	configPath := filepath.Join(tmp, "config", "nitpick", "config.toml")
+	fs := newStubFS()
+	fs.mkdirErr = errors.New("read-only filesystem")
+	var out bytes.Buffer
+	runDoctorOptions(configPath, true, fs, &out)
+	got := out.String()
+	if !strings.Contains(got, "Not fixed:") || !strings.Contains(got, "read-only filesystem") {
+		t.Errorf("doctor --fix did not report the unfixed problem:\n%s", got)
+	}
+	if strings.Contains(got, "created config dir") {
+		t.Errorf("doctor reported a fix that failed:\n%s", got)
+	}
+}
+
+func TestDoctorWithoutFixLeavesFilesystemAlone(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("PATH", filepath.Join(tmp, "bin"))
+	t.Setenv("HOME", filepath.Join(tmp, "home"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	t.Setenv("NITPICK_PLUGIN_DIR", filepath.Join(tmp, "plugins"))
+	t.Setenv("HOMEBREW_PREFIX", "")
+
+	configPath := filepath.Join(tmp, "config", "nitpick", "config.toml")
+	fs := newStubFS()
+	var out bytes.Buffer
+	runDoctor(configPath, &out)
+	got := out.String()
+	if len(fs.dirs) != 0 || len(fs.files) != 0 {
+		t.Fatalf("read-only doctor mutated the filesystem: %v %v", fs.dirs, fs.files)
+	}
+	if strings.Contains(got, "Fixes:") || strings.Contains(got, "Not fixed:") {
+		t.Errorf("read-only doctor printed fix sections:\n%s", got)
 	}
 }
 

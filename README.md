@@ -4,6 +4,29 @@ Nitpick is a terminal review tool for diffs written by coding agents. You read t
 
 Nitpick uses Bubble Tea, Bubbles, and Lip Gloss. It detects which agent CLIs are installed and shows a Nerd Font glyph next to each one.
 
+## How a review flows
+
+Nitpick turns a diff into an agent message in four steps:
+
+```mermaid
+flowchart LR
+    source[Diff source<br/>working tree, staged, ref, or PR] --> comments[Line comments<br/>pinned with c, saved to .nitpick/review.json]
+    comments --> prompt[Formatted prompt<br/>file, line number, and diff snippet]
+    prompt --> session[Chosen agent session<br/>send with s; the agent resumes that session]
+```
+
+You pick the source, pin comments on the lines that need attention, and choose a session. Nitpick formats those comments with their file and line context and hands the prompt to the agent whose session you picked.
+
+## Demo
+
+A short terminal recording shows the flow better than a flag list. To add one:
+
+1. Record a review session. [`vhs`](https://github.com/charmbracelet/vhs) works well: write the keystrokes in a `.tape` file and run `vhs demo.tape`. `asciinema rec` followed by a cast-to-GIF conversion is another option.
+2. Save the GIF as `docs/demo.gif` in this repository.
+3. Embed it in this section with `![Nitpick demo](docs/demo.gif)`.
+
+No GIF is committed in this change; this section records where the demo will go.
+
 ## Install
 
 You need Go 1.26 or newer. The agent names use Nerd Font glyphs, so use a terminal with a patched font.
@@ -108,7 +131,7 @@ GitHub only accepts inline comments on lines that appear in the PR diff. A threa
 | `--ref <ref>` | Ref to compare with `HEAD` when `--source=ref`, default `main` |
 | `--review <path>` | Where to save the draft, default `<repo>/.nitpick/review.json` |
 | `--dry-run` | Preview the prompt without sending it |
-| `--add-plugin <path>` | Install an agent plugin from a local git repository |
+| `--add-plugin <src>` | Install an agent plugin from a local git repository or HTTPS URL |
 | `--list-plugins` | List installed plugins |
 | `--remove-plugin <id>` | Remove an installed plugin |
 
@@ -230,15 +253,18 @@ Locally, `make release` runs the stable release from a pushed tag and
 
 ## Plugins
 
-A plugin adds an agent without changing Nitpick or waiting for a release. Install one from a **local git repository**:
+A plugin adds an agent without changing Nitpick or waiting for a release. Install one from a **local git repository** or an **HTTPS git URL**:
 
 ```
 nitpick --add-plugin ../my-nitpick-plugin
+nitpick --add-plugin https://github.com/you/my-nitpick-plugin.git
 nitpick --list-plugins
 nitpick --remove-plugin myagent
 ```
 
-The install clones the repository into the user config directory (`nitpick/plugins` under `os.UserConfigDir()`, or `NITPICK_PLUGIN_DIR` if set). `--add-plugin` works offline and fails if the manifest is missing or invalid. Installing the same manifest twice is a no-op; a different plugin with the same ID must be removed first. `--list-plugins` prints `id`, `name`, and `command` for each installed plugin. Removal deletes that plugin's directory.
+A local install clones the repository into the user config directory (`nitpick/plugins` under `os.UserConfigDir()`, or `NITPICK_PLUGIN_DIR` if set). `--add-plugin` fails if the manifest is missing or invalid. Installing the same manifest twice is a no-op; a different plugin with the same ID must be removed first. `--list-plugins` prints `id`, `name`, and `command` for each installed plugin. Removal deletes that plugin's directory.
+
+A remote install records the source URL and the commit it cloned in `manifest.json`. Reinstalling the same URL and commit is a no-op; a new commit requires removing the plugin first, so updates are explicit. `file://` URLs are accepted for offline installs.
 
 A plugin repository needs a `manifest.json` at its root:
 

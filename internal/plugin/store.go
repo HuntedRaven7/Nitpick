@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -113,6 +114,89 @@ func Install(src string) (Plugin, error) {
 		return Plugin{}, err
 	}
 	return Plugin{Manifest: manifest, Dir: target}, nil
+}
+
+// InstallRemote clones an HTTPS git repository into root and records the source
+// URL and pinned commit in the manifest. A file:// URL is accepted for offline
+// installs and tests. Reinstalling the same URL and commit is a no-op; a
+// different manifest or commit under the same ID must be removed first.
+func InstallRemote(repoURL, root string) (id, commit string, err error) {
+	u, err := url.Parse(repoURL)
+	if err != nil {
+		return "", "", fmt.Errorf("invalid plugin URL %q: %w", repoURL, err)
+	}
+	if !((u.Scheme == "https" && u.Host != "") || (u.Scheme == "file" && u.Path != "")) {
+		return "", "", fmt.Errorf("plugin URL %q must be an https:// or file:// URL", repoURL)
+	}
+	if u.User != nil {
+		return "", "", fmt.Errorf("plugin URL %q must not contain credentials", repoURL)
+	}
+	if root == "" {
+		root = Dir()
+	}
+	if root == "" {
+		return "", "", errors.New("no plugin directory: set " + dirEnv)
+	}
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return "", "", err
+	}
+	tmp, err := os.MkdirTemp(root, ".install-")
+	if err != nil {
+		return "", "", err
+	}
+	defer os.RemoveAll(tmp)
+
+	checkout := filepath.Join(tmp, "repo")
+	clone := exec.Command("git", "clone", "--quiet", "--", repoURL, checkout)
+	var stderr bytes.Buffer
+	clone.Stderr = &stderr
+	if err := clone.Run(); err != nil {
+		if detail := strings.TrimSpace(stderr.String()); detail != "" {
+			return "", "", fmt.Errorf("clone %q: %s: %w", repoURL, detail, err)
+		}
+		return "", "", fmt.Errorf("clone %q: %w", repoURL, err)
+	}
+
+	manifest, err := ReadManifest(checkout)
+	if err != nil {
+		return "", "", fmt.Errorf("invalid plugin: %w", err)
+	}
+	manifestPath := filepath.Join(checkout, ManifestFileName)
+	info, err := os.Lstat(manifestPath)
+	if err != nil {
+		return "", "", fmt.Errorf("invalid plugin: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return "", "", fmt.Errorf("invalid plugin: %s is not a regular file", ManifestFileName)
+	}
+	out, err := exec.Command("git", "-C", checkout, "rev-parse", "HEAD").Output()
+	if err != nil {
+		return "", "", fmt.Errorf("resolve commit for %q: %w", repoURL, err)
+	}
+	commit = strings.TrimSpace(string(out))
+	if !commitPattern.MatchString(commit) {
+		return "", "", fmt.Errorf("unexpected commit %q for %q", commit, repoURL)
+	}
+
+	manifest.Source = repoURL
+	manifest.Commit = commit
+	if err := writeManifest(checkout, manifest); err != nil {
+		return "", "", err
+	}
+	target := filepath.Join(root, manifest.ID)
+	if current, err := ReadManifest(target); err == nil {
+		if sameManifest(current, manifest) {
+			return current.ID, current.Commit, nil
+		}
+		return "", "", fmt.Errorf("plugin %q is already installed; remove it first", manifest.ID)
+	}
+	if _, err := os.Lstat(target); err == nil {
+		return "", "", fmt.Errorf("plugin path %q exists but has no valid manifest", target)
+	}
+	if err := os.Rename(checkout, target); err != nil {
+		return "", "", err
+	}
+	return manifest.ID, commit, nil
 }
 
 // Remove deletes an installed plugin by ID.

@@ -23,7 +23,8 @@ Usage:
   nitpick [flags] [command]
 
 Commands:
-  doctor                show detected agents, paths, config and plugin state
+  init                  write a commented starter config (no overwrite)
+  doctor [--fix]        show detected agents, paths, config and plugin state
   config check          validate TOML config and print effective settings
   completion <shell>    generate completions for bash, zsh or fish
 
@@ -35,13 +36,14 @@ Review flags:
   --dry-run             build the review prompt but do not send it
 
 Output flags:
+  --log-file <path>    write structured JSON-lines diagnostics to <path>
   --export <dir>        write export.md and export.patch into <dir> and exit
   --version             print version, commit and build date and exit
   --help                show this help
 
 Config and plugin flags:
   --config <path>       TOML config file (default: user config directory)
-  --add-plugin <path>   install an agent plugin from a local git repository
+  --add-plugin <src>    install an agent plugin from a local git repository or https URL
   --list-plugins        list installed agent plugins
   --remove-plugin <id>  remove an installed agent plugin
 
@@ -53,6 +55,9 @@ Examples:
   nitpick --dry-run --review=.nitpick/review.json
   nitpick --export=./review-output            export the saved draft and exit
   nitpick doctor                              diagnose agents and paths
+  nitpick doctor --fix                        create a missing config dir
+  nitpick init                                write a starter config to the user config dir
+  nitpick --log-file=./nitpick.log            record structured diagnostics to a file
   nitpick config check                        inspect effective settings
   nitpick completion bash > nitpick.bash      install shell completions
 `

@@ -34,6 +34,23 @@ func TestHelpCoversRegisteredFlags(t *testing.T) {
 	}
 }
 
+func TestPluginURLDetection(t *testing.T) {
+	for _, tc := range []struct {
+		src  string
+		want bool
+	}{
+		{"https://github.com/you/plugin.git", true},
+		{"file:///tmp/plugin.git", true},
+		{"../my-plugin", false},
+		{"/tmp/my-plugin", false},
+		{"ssh://host/plugin.git", false},
+	} {
+		if got := pluginURL(tc.src); got != tc.want {
+			t.Errorf("pluginURL(%q) = %v, want %v", tc.src, got, tc.want)
+		}
+	}
+}
+
 func TestVersionLineUsesInjectedValues(t *testing.T) {
 	savedVersion, savedCommit, savedDate := version, commit, date
 	t.Cleanup(func() { version, commit, date = savedVersion, savedCommit, savedDate })
@@ -125,6 +142,26 @@ func TestConfigCheckMissingAndInvalid(t *testing.T) {
 	}
 	if err := runConfigCheck(bad, testFlagSet(), &out); err == nil {
 		t.Fatal("expected an error for malformed TOML")
+	}
+}
+
+func TestSubcommandDoctor(t *testing.T) {
+	path, fix, err := subcommandDoctor([]string{"--config", "/tmp/custom.toml", "--fix"}, "/default.toml")
+	if err != nil || path != "/tmp/custom.toml" || !fix {
+		t.Fatalf("path = %q, fix = %v, err = %v", path, fix, err)
+	}
+	path, fix, err = subcommandDoctor(nil, "/default.toml")
+	if err != nil || path != "/default.toml" || fix {
+		t.Fatalf("path = %q, fix = %v, err = %v", path, fix, err)
+	}
+	if _, _, err := subcommandDoctor([]string{"--bogus"}, "/default.toml"); err == nil {
+		t.Fatal("expected an error for an unknown doctor flag")
+	}
+	if _, _, err := subcommandDoctor([]string{"extra"}, "/default.toml"); err == nil {
+		t.Fatal("expected an error for an extra argument")
+	}
+	if _, _, err := subcommandDoctor([]string{"--help"}, "/default.toml"); !errors.Is(err, flag.ErrHelp) {
+		t.Fatalf("help error = %v, want flag.ErrHelp", err)
 	}
 }
 
