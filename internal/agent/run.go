@@ -125,15 +125,37 @@ func runHarnessWithStdinStream(ctx context.Context, dir, prompt string, args ...
 	return streamCommand(ctx, dir, args[0], strings.NewReader(prompt), bin, args[1:]...)
 }
 
+// writePromptFile stores a prompt where a CLI can read it without exposing the
+// text in argv. os.CreateTemp uses mode 0600.
+func writePromptFile(prompt string) (string, func(), error) {
+	f, err := os.CreateTemp("", "nitpick-prompt-*")
+	if err != nil {
+		return "", nil, err
+	}
+	path := f.Name()
+	cleanup := func() { _ = os.Remove(path) }
+	if _, err := f.WriteString(prompt); err != nil {
+		f.Close()
+		cleanup()
+		return "", nil, err
+	}
+	if err := f.Close(); err != nil {
+		cleanup()
+		return "", nil, err
+	}
+	return path, cleanup, nil
+}
+
 // Stream is a running delivery whose combined stdout and stderr are read as
 // the agent produces them. Drain it with ReadLine until io.EOF, then call
 // Close to collect the process exit status.
 type Stream struct {
-	cmd  *exec.Cmd
-	pr   *os.File
-	br   *bufio.Reader
-	args []string
-	eof  bool
+	cmd     *exec.Cmd
+	pr      *os.File
+	br      *bufio.Reader
+	args    []string
+	eof     bool
+	cleanup func()
 }
 
 // runHarnessStream starts an agent CLI with its output connected to a pipe.
@@ -183,6 +205,9 @@ func (s *Stream) ReadLine() (string, error) {
 // Close releases the pipe and waits for the process. Call it after ReadLine
 // returns io.EOF, or to cancel a delivery that is still producing output.
 func (s *Stream) Close() error {
+	if s.cleanup != nil {
+		defer s.cleanup()
+	}
 	s.pr.Close()
 	// Cancel a delivery that is still producing output. After EOF the process
 	// is finishing on its own, so its real exit status stays visible.

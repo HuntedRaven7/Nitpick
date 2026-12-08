@@ -24,8 +24,8 @@ for arg in "$@"; do
   fi
   prev=$arg
 done
-printf 'ready\n'
 cat > "$NITPICK_TEST_STDIN_LOG"
+printf 'ready\n'
 `
 	for _, name := range []string{"aider", "windsurf", "devin", "cursor-agent"} {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
