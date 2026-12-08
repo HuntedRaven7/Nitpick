@@ -24,7 +24,6 @@ func main() {
 	fs.Usage = func() { writeHelp(os.Stdout) }
 	flags := registerFlags(fs)
 
-	sourceFlag, refFlag, prFlag := flags.source, flags.ref, flags.pr
 	reviewFlag, configFlag := flags.review, flags.config
 	dryRun, addPlugin := flags.dryRun, flags.addPlugin
 	listPlugins, removePlugin := flags.listPlugins, flags.removePlugin
@@ -43,7 +42,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "nitpick:", logErr)
 		os.Exit(2)
 	}
-	diag.log("info", "start", map[string]any{"args": os.Args[1:]})
+	diag.log("info", "start", nil)
 	if *versionFlag {
 		fmt.Println(versionLine())
 		return
@@ -135,25 +134,11 @@ func main() {
 	diag.log("info", "config", map[string]any{"path": *configFlag})
 	cfg.Apply()
 
-	sourceFlagValue := *sourceFlag
-	if sourceFlagValue == "" {
-		sourceFlagValue = cfg.Defaults.Source
+	source, selector, err := effectiveSource(fs, cfg.Defaults, flags)
+	if err != nil {
+		fail(err)
 	}
-	var source gitx.Source
-	switch sourceFlagValue {
-	case "":
-	case "working-tree":
-		source = gitx.WorkingTree
-	case "staged":
-		source = gitx.Staged
-	case "ref":
-		source = gitx.Ref
-	case "pr":
-		source = gitx.PR
-	default:
-		fail(fmt.Errorf("unknown --source %q (want working-tree, staged, ref, or pr)", sourceFlagValue))
-	}
-	diag.log("info", "source", map[string]any{"source": sourceFlagValue})
+	diag.log("info", "source", map[string]any{"source": string(source)})
 
 	draftPath := *reviewFlag
 	if draftPath == "" {
@@ -171,17 +156,6 @@ func main() {
 		}
 		fmt.Printf("exported %s\n%s\n", markdown, patch)
 		return
-	}
-
-	selector := *refFlag
-	if selector == "" && source == gitx.Ref {
-		selector = cfg.Defaults.Ref
-	}
-	if *prFlag != "" {
-		if source != "" && source != gitx.PR {
-			fail(fmt.Errorf("--pr cannot be combined with --source=%s", source))
-		}
-		source, selector = gitx.PR, *prFlag
 	}
 
 	m := ui.New(root, draftPath, saved, *dryRun, source, selector)
@@ -208,6 +182,47 @@ func main() {
 	if _, err := p.Run(); err != nil {
 		fail(err)
 	}
+}
+
+// effectiveSource resolves the diff source and selector from flags and config.
+// An explicit --pr implies PR even when the config sets another default source.
+func effectiveSource(fs *flag.FlagSet, defaults config.Defaults, flags cliFlags) (gitx.Source, string, error) {
+	explicit := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "source" {
+			explicit = true
+		}
+	})
+	value := *flags.source
+	// --pr implies PR even when the config names another default source.
+	if !explicit && *flags.pr == "" {
+		value = defaults.Source
+	}
+	var source gitx.Source
+	switch value {
+	case "":
+	case "working-tree":
+		source = gitx.WorkingTree
+	case "staged":
+		source = gitx.Staged
+	case "ref":
+		source = gitx.Ref
+	case "pr":
+		source = gitx.PR
+	default:
+		return "", "", fmt.Errorf("unknown --source %q (want working-tree, staged, ref, or pr)", value)
+	}
+	selector := *flags.ref
+	if selector == "" && source == gitx.Ref {
+		selector = defaults.Ref
+	}
+	if *flags.pr != "" {
+		if source != "" && source != gitx.PR {
+			return "", "", fmt.Errorf("--pr cannot be combined with --source=%s", source)
+		}
+		source, selector = gitx.PR, *flags.pr
+	}
+	return source, selector, nil
 }
 
 // subcommandConfig parses flags that follow a subcommand. The main flag set
