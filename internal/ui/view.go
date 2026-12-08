@@ -342,8 +342,8 @@ func (m model) confirmPublishView() string {
 	}
 	width := max(20, m.width-12)
 	for _, c := range p.comments {
-		body := ansi.Truncate(strings.ReplaceAll(strings.TrimSpace(c.Body), "\n", " "), width, "…")
-		rows = append(rows, dimStyle.Render(c.Path)+" "+dimStyle.Render(body))
+		body := ansi.Truncate(displayText(strings.ReplaceAll(strings.TrimSpace(c.Body), "\n", " ")), width, "…")
+		rows = append(rows, dimStyle.Render(displayText(c.Path))+" "+dimStyle.Render(body))
 	}
 	rows = append(rows, "", dimStyle.Render("y/enter publish · esc/n cancel"))
 	box := paneStyle.Render(lipgloss.JoinVertical(lipgloss.Left, rows...))

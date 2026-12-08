@@ -108,7 +108,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case sendStartedMsg:
-		if m.screen != screenSending || m.sendCancel == nil {
+		if m.screen != screenSending || m.sendCancel == nil || msg.seq != m.sendSeq {
 			return m, nil
 		}
 		if msg.err != nil {
@@ -119,7 +119,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.stream = msg.stream
-		return m, readLineCmd(m.stream)
+		return m, readLineCmd(m.stream, msg.seq)
 
 	case streamLineMsg:
 		if m.stream == nil || m.screen != screenSending {
@@ -127,10 +127,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.streamOutput += msg.line
 		m.status = "streaming from " + m.result.harness + "…"
-		return m, readLineCmd(m.stream)
+		return m, readLineCmd(m.stream, m.sendSeq)
 
 	case streamDoneMsg:
-		if m.stream == nil || m.screen != screenSending {
+		if m.stream == nil || m.screen != screenSending || msg.seq != m.sendSeq {
 			return m, nil
 		}
 		m.stream = nil
@@ -305,6 +305,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if m.sendCancel != nil {
 					m.sendCancel()
 					m.sendCancel = nil
+					m.sendSeq++
 				}
 				if m.stream != nil {
 					_ = m.stream.Close()
@@ -1730,7 +1731,8 @@ func (m *model) beginDelivery(sessionID, sessionLabel, prompt string) tea.Cmd {
 	m.status = "streaming from " + m.chosen.Name() + "…"
 	ctx, cancel := context.WithCancel(context.Background())
 	m.sendCancel = cancel
-	return startSendCmd(ctx, m.chosen, m.repoRoot, sessionID, prompt)
+	m.sendSeq++
+	return startSendCmd(ctx, m.chosen, m.repoRoot, sessionID, prompt, m.sendSeq)
 }
 
 func (m *model) beginSend() tea.Cmd {
