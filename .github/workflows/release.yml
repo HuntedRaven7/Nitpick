@@ -8,6 +8,8 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  id-token: write
+  attestations: write
 
 jobs:
   goreleaser:
@@ -22,6 +24,10 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - name: Install Syft
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh -s -- -b "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Release
         uses: goreleaser/goreleaser-action@v6
         with:
@@ -30,6 +36,10 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Attest release checksums
+        uses: actions/attest@v4
+        with:
+          subject-checksums: ./dist/checksums.txt
       - name: Open Homebrew cask PR
         if: env.HOMEBREW_TAP_TOKEN != ''
         env:
