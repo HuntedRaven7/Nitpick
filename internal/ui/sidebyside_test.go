@@ -145,3 +145,31 @@ func TestSideBySideFitsCenterPaneAfterFitHeight(t *testing.T) {
 		}
 	}
 }
+
+func TestSideBySideFitsCenterPaneAt80Columns(t *testing.T) {
+	oldLine := "OLD-01 " + strings.Repeat("a", 20)
+	newLine := "NEW-01 " + strings.Repeat("b", 20)
+	diff := fmt.Sprintf("diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-%s\n+%s\n", oldLine, newLine)
+	m := New(t.TempDir(), filepath.Join(t.TempDir(), "review.json"), review.Review{}, false, gitx.WorkingTree, "")
+	m = send(m, tea.WindowSizeMsg{Width: 80, Height: 30})
+	m = send(m, diffLoadedMsg{diff: diffx.Parse(diff)})
+	m.sideBySide = true
+	m.refreshView()
+
+	_, center, _, _ := m.paneWidths()
+	if center != 38 {
+		t.Fatalf("center pane width = %d, want 38", center)
+	}
+	fitted := fitHeight(m.vp.GetContent(), m.innerHeight(), center)
+	for _, line := range strings.Split(fitted, "\n") {
+		if w := lipgloss.Width(ansi.Strip(line)); w != center {
+			t.Fatalf("fitted line width = %d, want pane width %d: %q", w, center, line)
+		}
+	}
+	for _, line := range strings.Split(ansi.Strip(fitted), "\n") {
+		if strings.Contains(line, "OLD-01") && strings.Contains(line, "NEW-01") {
+			return
+		}
+	}
+	t.Fatalf("fitted pane lost an old or new half:\n%s", ansi.Strip(fitted))
+}
