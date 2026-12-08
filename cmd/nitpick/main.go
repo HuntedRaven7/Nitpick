@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -207,6 +208,14 @@ func subcommandConfig(name string, args []string, fallback string) (string, erro
 func pluginCommand(add string, list bool, remove string) {
 	switch {
 	case add != "":
+		if pluginURL(add) {
+			id, commit, err := plugin.InstallRemote(add, plugin.Dir())
+			if err != nil {
+				fail(err)
+			}
+			fmt.Printf("installed plugin %s at %s from %s\n", id, commit, add)
+			return
+		}
 		p, err := plugin.Install(add)
 		if err != nil {
 			fail(err)
@@ -230,6 +239,11 @@ func pluginCommand(add string, list bool, remove string) {
 		}
 		fmt.Printf("removed plugin %s\n", remove)
 	}
+}
+
+// pluginURL reports whether add is a remote git URL rather than a local path.
+func pluginURL(add string) bool {
+	return strings.HasPrefix(add, "https://") || strings.HasPrefix(add, "file://")
 }
 
 func fail(err error) {

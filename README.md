@@ -108,7 +108,7 @@ GitHub only accepts inline comments on lines that appear in the PR diff. A threa
 | `--ref <ref>` | Ref to compare with `HEAD` when `--source=ref`, default `main` |
 | `--review <path>` | Where to save the draft, default `<repo>/.nitpick/review.json` |
 | `--dry-run` | Preview the prompt without sending it |
-| `--add-plugin <path>` | Install an agent plugin from a local git repository |
+| `--add-plugin <src>` | Install an agent plugin from a local git repository or HTTPS URL |
 | `--list-plugins` | List installed plugins |
 | `--remove-plugin <id>` | Remove an installed plugin |
 
@@ -222,15 +222,18 @@ Locally, `make release` runs the stable release from a pushed tag and
 
 ## Plugins
 
-A plugin adds an agent without changing Nitpick or waiting for a release. Install one from a **local git repository**:
+A plugin adds an agent without changing Nitpick or waiting for a release. Install one from a **local git repository** or an **HTTPS git URL**:
 
 ```
 nitpick --add-plugin ../my-nitpick-plugin
+nitpick --add-plugin https://github.com/you/my-nitpick-plugin.git
 nitpick --list-plugins
 nitpick --remove-plugin myagent
 ```
 
-The install clones the repository into the user config directory (`nitpick/plugins` under `os.UserConfigDir()`, or `NITPICK_PLUGIN_DIR` if set). `--add-plugin` works offline and fails if the manifest is missing or invalid. Installing the same manifest twice is a no-op; a different plugin with the same ID must be removed first. `--list-plugins` prints `id`, `name`, and `command` for each installed plugin. Removal deletes that plugin's directory.
+A local install clones the repository into the user config directory (`nitpick/plugins` under `os.UserConfigDir()`, or `NITPICK_PLUGIN_DIR` if set). `--add-plugin` fails if the manifest is missing or invalid. Installing the same manifest twice is a no-op; a different plugin with the same ID must be removed first. `--list-plugins` prints `id`, `name`, and `command` for each installed plugin. Removal deletes that plugin's directory.
+
+A remote install records the source URL and the commit it cloned in `manifest.json`. Reinstalling the same URL and commit is a no-op; a new commit requires removing the plugin first, so updates are explicit. `file://` URLs are accepted for offline installs.
 
 A plugin repository needs a `manifest.json` at its root:
 
