@@ -78,9 +78,9 @@ func (a FileAction) Verb() string {
 func (a FileAction) Apply(root, path string) error {
 	switch a {
 	case StageFile:
-		return runQuiet(root, "add", "--", path)
+		return runQuiet(root, "add", "--", literalPath(path))
 	case UnstageFile:
-		return runQuiet(root, "restore", "--staged", "--", path)
+		return runQuiet(root, "restore", "--staged", "--", literalPath(path))
 	case DiscardFile:
 		return discard(root, path)
 	default:
@@ -92,9 +92,9 @@ func (a FileAction) Apply(root, path string) error {
 // entry, so it can only be removed from disk.
 func discard(root, path string) error {
 	if hasInHEAD(root, path) || hasInIndex(root, path) {
-		return runQuiet(root, "restore", "--source=HEAD", "--staged", "--worktree", "--", path)
+		return runQuiet(root, "restore", "--source=HEAD", "--staged", "--worktree", "--", literalPath(path))
 	}
-	return runQuiet(root, "clean", "-f", "--", path)
+	return runQuiet(root, "clean", "-f", "--", literalPath(path))
 }
 
 func hasInHEAD(root, path string) bool {
@@ -103,13 +103,18 @@ func hasInHEAD(root, path string) bool {
 }
 
 func hasInIndex(root, path string) bool {
-	_, err := run(root, "ls-files", "--error-unmatch", "--", path)
+	_, err := run(root, "ls-files", "--error-unmatch", "--", literalPath(path))
 	return err == nil
 }
 
 func runQuiet(dir string, args ...string) error {
 	_, err := run(dir, args...)
 	return err
+}
+
+// literalPath keeps diff-derived file names from being read as pathspec magic.
+func literalPath(path string) string {
+	return ":(literal)" + path
 }
 
 // RepoRoot returns the top-level directory of the repository containing dir.
