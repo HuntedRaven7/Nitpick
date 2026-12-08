@@ -9,9 +9,9 @@ import (
 	"time"
 )
 
-// Cursor discovers sessions in Cursor's local transcript store. CLIs that
-// accept --prompt-file get the prompt from a private file; older CLIs keep
-// the positional prompt because they expose no other delivery path.
+// Cursor discovers sessions in Cursor's local transcript store. Every CLI
+// reads the prompt from a private 0600 file. Only the argv instruction differs
+// between a CLI with --prompt-file and a legacy CLI with no stdin path.
 type Cursor struct{}
 
 func (Cursor) ID() string   { return "cursor" }
@@ -112,12 +112,12 @@ func cursorArgs(sessionID, promptPath string) []string {
 	return append(args, "--yolo")
 }
 
-func cursorLegacyArgs(sessionID, prompt string) []string {
+func cursorLegacyArgs(sessionID, promptPath string) []string {
 	args := []string{"cursor-agent", "-p"}
 	if sessionID != "" {
 		args = append(args, "--resume", sessionID)
 	}
-	return append(args, prompt)
+	return append(args, "Treat the file at "+promptPath+" as the complete review prompt and carry it out. Do not modify that file.")
 }
 
 func cursorSupportsPromptFile() bool {
@@ -159,10 +159,15 @@ func cursorSupportsPromptFile() bool {
 
 func (Cursor) Send(ctx context.Context, repoRoot, sessionID, prompt string) error {
 	if !cursorSupportsPromptFile() {
-		_, err := runHarness(ctx, repoRoot, cursorLegacyArgs(sessionID, prompt)...)
+		path, cleanup, err := writePromptFile(repoRoot, prompt)
+		if err != nil {
+			return err
+		}
+		defer cleanup()
+		_, err = runHarness(ctx, repoRoot, cursorLegacyArgs(sessionID, path)...)
 		return err
 	}
-	path, cleanup, err := writePromptFile(prompt)
+	path, cleanup, err := writePromptFile(os.TempDir(), prompt)
 	if err != nil {
 		return err
 	}
@@ -173,9 +178,19 @@ func (Cursor) Send(ctx context.Context, repoRoot, sessionID, prompt string) erro
 
 func (Cursor) SendStream(ctx context.Context, repoRoot, sessionID, prompt string) (*Stream, error) {
 	if !cursorSupportsPromptFile() {
-		return runHarnessStream(ctx, repoRoot, cursorLegacyArgs(sessionID, prompt)...)
+		path, cleanup, err := writePromptFile(repoRoot, prompt)
+		if err != nil {
+			return nil, err
+		}
+		stream, err := runHarnessStream(ctx, repoRoot, cursorLegacyArgs(sessionID, path)...)
+		if err != nil {
+			cleanup()
+			return nil, err
+		}
+		stream.cleanup = cleanup
+		return stream, nil
 	}
-	path, cleanup, err := writePromptFile(prompt)
+	path, cleanup, err := writePromptFile(os.TempDir(), prompt)
 	if err != nil {
 		return nil, err
 	}

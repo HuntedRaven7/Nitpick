@@ -125,10 +125,14 @@ func runHarnessWithStdinStream(ctx context.Context, dir, prompt string, args ...
 	return streamCommand(ctx, dir, args[0], strings.NewReader(prompt), bin, args[1:]...)
 }
 
-// writePromptFile stores a prompt where a CLI can read it without exposing the
-// text in argv. os.CreateTemp uses mode 0600.
-func writePromptFile(prompt string) (string, func(), error) {
-	f, err := os.CreateTemp("", "nitpick-prompt-*")
+// writePromptFile stores a prompt in dir where a CLI can read it without
+// exposing the text in argv. os.CreateTemp uses mode 0600.
+func writePromptFile(dir, prompt string) (string, func(), error) {
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return "", nil, err
+	}
+	f, err := os.CreateTemp(absDir, "nitpick-prompt-*")
 	if err != nil {
 		return "", nil, err
 	}

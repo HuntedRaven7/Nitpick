@@ -80,7 +80,7 @@ func aiderArgs(sessionID, promptPath string) []string {
 }
 
 func (Aider) Send(ctx context.Context, repoRoot, sessionID, prompt string) error {
-	path, cleanup, err := writePromptFile(prompt)
+	path, cleanup, err := writePromptFile(os.TempDir(), prompt)
 	if err != nil {
 		return err
 	}
@@ -90,7 +90,7 @@ func (Aider) Send(ctx context.Context, repoRoot, sessionID, prompt string) error
 }
 
 func (Aider) SendStream(ctx context.Context, repoRoot, sessionID, prompt string) (*Stream, error) {
-	path, cleanup, err := writePromptFile(prompt)
+	path, cleanup, err := writePromptFile(os.TempDir(), prompt)
 	if err != nil {
 		return nil, err
 	}
