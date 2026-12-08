@@ -8,7 +8,8 @@ import (
 )
 
 var completionCommands = []struct{ name, desc string }{
-	{"doctor", "show diagnostics"},
+	{"init", "write a commented starter config"},
+	{"doctor", "show diagnostics (--fix repairs safe problems)"},
 	{"config", "configuration commands"},
 	{"completion", "generate shell completions"},
 }
