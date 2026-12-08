@@ -655,3 +655,63 @@ func TestStaleDeliveryMessagesDoNotAffectNewDelivery(t *testing.T) {
 		t.Fatalf("second delivery did not finish cleanly: screen = %v, status = %q", m.screen, m.status)
 	}
 }
+
+func TestStaleStreamLineCannotResolveNewDeliveryThread(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "second-run")
+	script := fmt.Sprintf("#!/bin/sh\nif [ -e %q ]; then printf 'second line only\\n'; else : > %q; printf '[1] done\\n'; fi\n", marker, marker)
+	m := streamingModel(t, script)
+	m.review = doneMarkerReview()
+
+	m, cmd := pickAndConfirm(t, m)
+	started, ok := cmd().(sendStartedMsg)
+	if !ok || started.err != nil {
+		t.Fatalf("first start = %#v", started)
+	}
+	m, cmd = sendWithCmd(m, started)
+	stale, ok := cmd().(streamLineMsg)
+	if !ok || stale.line != "[1] done\n" {
+		t.Fatalf("first stream = %#v", stale)
+	}
+
+	m, _ = sendWithCmd(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.screen != screenReview || m.status != "send cancelled" {
+		t.Fatalf("after esc: screen = %v, status = %q", m.screen, m.status)
+	}
+	m.screen = screenSession
+
+	m, cmd = pickAndConfirm(t, m)
+	started, ok = cmd().(sendStartedMsg)
+	if !ok || started.err != nil {
+		t.Fatalf("second start = %#v", started)
+	}
+	m, cmd = sendWithCmd(m, started)
+
+	// A line from the cancelled delivery arrives while the second streams.
+	m, _ = sendWithCmd(m, stale)
+	msg := cmd()
+	line, ok := msg.(streamLineMsg)
+	if !ok || line.line != "second line only\n" {
+		t.Fatalf("second stream = %#v", msg)
+	}
+	m, cmd = sendWithCmd(m, line)
+	msg = cmd()
+	done, ok := msg.(streamDoneMsg)
+	if !ok || done.err != nil {
+		t.Fatalf("second done = %#v", msg)
+	}
+	m, _ = sendWithCmd(m, done)
+
+	if m.streamOutput != "second line only\n" {
+		t.Errorf("second delivery output = %q, want only its own line", m.streamOutput)
+	}
+	if m.screen != screenDone || len(m.pendingResolve) != 0 {
+		t.Fatalf("stale line offered a resolution: screen = %v, pending = %+v", m.screen, m.pendingResolve)
+	}
+	m = press(m, 'y')
+	if got := len(review.Unresolved(m.review)); got != 2 {
+		t.Errorf("unresolved threads = %d after y, want 2", got)
+	}
+	if _, err := os.Stat(m.draftPath); !os.IsNotExist(err) {
+		t.Errorf("stale resolution wrote a draft: %v", err)
+	}
+}
