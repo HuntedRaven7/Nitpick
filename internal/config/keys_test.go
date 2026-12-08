@@ -28,6 +28,8 @@ func TestNewerDefaultKeys(t *testing.T) {
 	for _, tc := range []struct{ action, key, display string }{
 		{ActionEditor, "shift+e", "E"},
 		{ActionExport, "shift+x", "X"},
+		{ActionClipboard, "shift+c", "C"},
+		{ActionSideBySide, "shift+s", "S"},
 		{ActionWatch, "t", "t"},
 	} {
 		if got := keys.Key(tc.action); got != tc.key {

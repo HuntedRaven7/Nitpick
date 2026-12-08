@@ -22,13 +22,21 @@ type Reply struct {
 	Created time.Time `json:"created"`
 }
 
-// Comment is feedback pinned to a line in the new version of a file.
+// Comment is feedback pinned to a line in the new version of a file. A Line of
+// zero means the whole file, and EndLine greater than Line means a range.
 type Comment struct {
 	ID      string    `json:"id"`
 	File    string    `json:"file"`
 	Line    int       `json:"line"`
 	Body    string    `json:"body"`
 	Created time.Time `json:"created"`
+
+	// EndLine is the inclusive end of a range comment. Zero means one line.
+	EndLine int `json:"end_line,omitempty"`
+
+	// Type is the optional comment-type id from config. Empty is the default,
+	// untagged kind.
+	Type string `json:"type,omitempty"`
 
 	// LineContent is the source line captured when the comment was written.
 	// It gives context to comments on lines outside the diff.
@@ -54,6 +62,41 @@ func NewComment(file string, line int, body string) Comment {
 		Body:    strings.TrimSpace(body),
 		Created: time.Now(),
 	}
+}
+
+// NewRangeComment builds a comment anchored to an inclusive line range.
+func NewRangeComment(file string, start, end int, body string) Comment {
+	if end < start {
+		start, end = end, start
+	}
+	c := NewComment(file, start, body)
+	c.EndLine = end
+	return c
+}
+
+// NewFileComment builds a comment anchored to a file with no line number.
+func NewFileComment(file, body string) Comment {
+	return NewComment(file, 0, body)
+}
+
+// Anchor renders the location of a comment for prompts and exports.
+func (c Comment) Anchor() string {
+	if c.Line == 0 {
+		return c.File + " (file-level)"
+	}
+	if c.EndLine > c.Line {
+		return fmt.Sprintf("%s:%d-%d", c.File, c.Line, c.EndLine)
+	}
+	return fmt.Sprintf("%s:%d", c.File, c.Line)
+}
+
+// Tag renders the comment type for prompts and exports. Untagged comments
+// have no label so older drafts read exactly as they did before.
+func (c Comment) Tag() string {
+	if strings.TrimSpace(c.Type) == "" {
+		return ""
+	}
+	return fmt.Sprintf("[%s]", strings.TrimSpace(c.Type))
 }
 
 // Add appends a non-empty comment.
@@ -181,25 +224,36 @@ func Format(r Review, d diffx.Diff, repoName string) string {
 	fmt.Fprintf(&b, "Nitpick review: %d comment(s) on the current changes in %s.\n", len(threads), repoName)
 	b.WriteString("Address every item below. Keep changes scoped to these comments, and say so if you decline one.\n")
 	for i, c := range threads {
-		fmt.Fprintf(&b, "\n[%d] %s:%d\n", i+1, c.File, c.Line)
-		lines := d.Snippet(c.File, c.Line, 2)
-		if len(lines) > 0 {
-			b.WriteString("````diff\n")
-			for _, l := range lines {
-				marker := " "
-				switch l.Kind {
-				case diffx.Added:
-					marker = "+"
-				case diffx.Deleted:
-					marker = "-"
-				}
-				fmt.Fprintf(&b, "%s%s\n", marker, l.Content)
+		fmt.Fprintf(&b, "\n[%d] %s", i+1, c.Anchor())
+		if tag := c.Tag(); tag != "" {
+			fmt.Fprintf(&b, " %s", tag)
+		}
+		b.WriteString("\n")
+		if c.Line == 0 {
+			b.WriteString("Applies to the whole file.\n")
+		} else {
+			lines := d.SnippetRange(c.File, c.Line, max(c.Line, c.EndLine), 2)
+			if len(lines) == 0 {
+				lines = d.Snippet(c.File, c.Line, 2)
 			}
-			b.WriteString("````\n")
-		} else if strings.TrimSpace(c.LineContent) != "" {
-			b.WriteString("````\n")
-			fmt.Fprintf(&b, "%s\n", strings.TrimSpace(c.LineContent))
-			b.WriteString("````\n")
+			if len(lines) > 0 {
+				b.WriteString("````diff\n")
+				for _, l := range lines {
+					marker := " "
+					switch l.Kind {
+					case diffx.Added:
+						marker = "+"
+					case diffx.Deleted:
+						marker = "-"
+					}
+					fmt.Fprintf(&b, "%s%s\n", marker, l.Content)
+				}
+				b.WriteString("````\n")
+			} else if strings.TrimSpace(c.LineContent) != "" {
+				b.WriteString("````\n")
+				fmt.Fprintf(&b, "%s\n", strings.TrimSpace(c.LineContent))
+				b.WriteString("````\n")
+			}
 		}
 		fmt.Fprintf(&b, "Reviewer: %s\n", strings.TrimSpace(c.Body))
 		for _, reply := range c.Replies {

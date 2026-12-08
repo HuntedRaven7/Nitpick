@@ -49,7 +49,16 @@ func ExportMarkdown(r Review) string {
 	b.WriteString("# Nitpick export\n\n")
 	fmt.Fprintf(&b, "Unresolved threads: %d\n", len(threads))
 	for _, c := range threads {
-		fmt.Fprintf(&b, "\n## %s:%d\n\n", c.File, c.Line)
+		fmt.Fprintf(&b, "\n## %s", c.Anchor())
+		if tag := c.Tag(); tag != "" {
+			fmt.Fprintf(&b, " %s", tag)
+		}
+		b.WriteString("\n\n")
+		if c.EndLine > c.Line && strings.TrimSpace(c.LineContent) != "" {
+			b.WriteString("````diff\n")
+			b.WriteString(strings.TrimRight(c.LineContent, "\n"))
+			b.WriteString("\n````\n\n")
+		}
 		b.WriteString(strings.TrimSpace(c.Body))
 		b.WriteByte('\n')
 		for _, reply := range c.Replies {
@@ -78,6 +87,17 @@ func ExportPatch(r Review) string {
 // exportLines flattens a thread into the text lines a patch hunk adds.
 func exportLines(c Comment) []string {
 	var lines []string
+	if c.Line == 0 || c.EndLine > c.Line || strings.TrimSpace(c.Type) != "" {
+		lines = append(lines, "nitpick: "+c.Anchor())
+		if tag := strings.TrimSpace(c.Type); tag != "" {
+			lines = append(lines, "nitpick-tag: "+tag)
+		}
+	}
+	if c.EndLine > c.Line && strings.TrimSpace(c.LineContent) != "" {
+		for _, line := range strings.Split(strings.TrimRight(c.LineContent, "\n"), "\n") {
+			lines = append(lines, "snippet: "+line)
+		}
+	}
 	for _, line := range strings.Split(strings.TrimSpace(c.Body), "\n") {
 		lines = append(lines, line)
 	}

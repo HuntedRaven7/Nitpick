@@ -216,12 +216,19 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.templateOpen = true
 				m.templateIdx = 0
 				return m, nil
+			case m.keys.IsKey(config.ActionSuggestion, key):
+				m.editor.InsertString(m.suggestionBlock())
+				return m, nil
+			case m.keys.IsKey(config.ActionCommentType, key):
+				m.cycleCommentType()
+				return m, nil
 			case key == "enter" || m.keys.IsKey(config.ActionSubmit, key):
 				m.submitEditor()
 				return m, nil
 			case key == "esc":
 				m.editing = false
 				m.templateOpen = false
+				m.editEnd, m.editType, m.editFileLevel = 0, "", false
 				m.editor.Blur()
 				m.status = "comment cancelled"
 				return m, nil
@@ -473,6 +480,13 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 			m.refreshView()
 		}
 		return m, nil
+	case m.keys.IsKey(config.ActionSideBySide, key):
+		if !m.fileView {
+			m.sideBySide = !m.sideBySide
+			m.status = map[bool]string{true: "side-by-side diff", false: "unified diff"}[m.sideBySide]
+			m.refreshView()
+		}
+		return m, nil
 	case m.keys.IsKey(config.ActionWatch, key):
 		m.watch = !m.watch
 		m.watchSeq++
@@ -514,6 +528,11 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 	case m.keys.IsKey(config.ActionAddComment, key):
 		cmd := m.openEditor(true)
 		return m, cmd
+	case m.keys.IsKey(config.ActionRangeComment, key):
+		m.toggleRangeSelection()
+		return m, nil
+	case m.keys.IsKey(config.ActionFileComment, key):
+		return m, m.openFileCommentEditor()
 	case m.keys.IsKey(config.ActionEditComment, key):
 		cmd := m.openEditor(false)
 		return m, cmd
@@ -548,6 +567,8 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 		return m, m.beginPublish()
 	case m.keys.IsKey(config.ActionExport, key):
 		return m, m.beginExport()
+	case m.keys.IsKey(config.ActionClipboard, key):
+		return m, m.beginClipboardExport()
 	}
 	var cmd tea.Cmd
 	m.vp, cmd = m.vp.Update(msg)
@@ -1036,6 +1057,7 @@ func (m *model) changeFile(delta int) {
 	m.fileIdx = files[pos]
 	m.clampFileOffset()
 	m.commentOffset = 0
+	m.clearRange()
 	if m.fileView {
 		if m.loadFileLines() {
 			m.setFileContent()
@@ -1110,6 +1132,8 @@ func (m *model) ensureVisible() {
 	idx := m.lineIdx
 	if m.fileView {
 		idx = m.fileLineIdx
+	} else if m.sideBySide && m.lineIdx >= 0 && m.lineIdx < len(m.diffRowForLine) && m.diffRowForLine[m.lineIdx] >= 0 {
+		idx = m.diffRowForLine[m.lineIdx]
 	}
 	m.vp.EnsureVisible(idx, 0, 0)
 }
@@ -1152,13 +1176,22 @@ func (m *model) openEditor(newComment bool) tea.Cmd {
 		lineNo = line.NewNo
 	}
 	m.editFile, m.editLine, m.editContent, m.editID = f.Path, lineNo, content, ""
+	m.editEnd, m.editType, m.editFileLevel = 0, "", false
+	if newComment && m.rangeStart > 0 && m.rangeFile == f.Path {
+		m.editLine = min(m.rangeStart, lineNo)
+		m.editEnd = max(m.rangeStart, lineNo)
+		m.editContent = m.capturedSnippet(f.Path, m.editLine, m.editEnd, content)
+		m.clearRange()
+	}
 	if !newComment {
-		at := m.review.At(f.Path, lineNo)
+		at := m.review.At(f.Path, m.editLine)
 		if len(at) == 0 {
 			m.status = "no comment on this line"
 			return nil
 		}
 		m.editID = at[0].ID
+		m.editEnd, m.editType = at[0].EndLine, at[0].Type
+		m.editFileLevel = at[0].Line == 0
 		if at[0].LineContent != "" {
 			m.editContent = at[0].LineContent
 		}
@@ -1171,6 +1204,143 @@ func (m *model) openEditor(newComment bool) tea.Cmd {
 	m.templateIdx = 0
 	m.editor.Focus()
 	return nil
+}
+
+// openFileCommentEditor starts a comment anchored to the whole current file.
+func (m *model) openFileCommentEditor() tea.Cmd {
+	f, ok := m.currentFile()
+	if !ok {
+		m.status = "no file to comment on"
+		return nil
+	}
+	m.clearRange()
+	m.editFile, m.editLine, m.editEnd = f.Path, 0, 0
+	m.editContent, m.editID, m.editType = "", "", ""
+	m.editFileLevel = true
+	m.editor.SetValue("")
+	m.editing = true
+	m.templateOpen = false
+	m.templateIdx = 0
+	m.editor.Focus()
+	m.status = "comment on " + f.Path
+	return nil
+}
+
+// clearRange drops an in-progress visual range selection.
+func (m *model) clearRange() {
+	m.rangeFile, m.rangeStart = "", 0
+}
+
+// toggleRangeSelection marks the line under the cursor as one end of a range.
+// Moving the cursor and pressing the add-comment key anchors the comment to the
+// span between the two lines.
+func (m *model) toggleRangeSelection() {
+	if m.rangeStart > 0 {
+		m.clearRange()
+		m.refreshView()
+		m.status = "range selection cleared"
+		return
+	}
+	f, ok := m.currentFile()
+	if !ok {
+		m.status = "no file to select a range in"
+		return
+	}
+	line := m.currentLineNo()
+	if line == 0 {
+		m.status = "move to a line before starting a range"
+		return
+	}
+	m.rangeFile, m.rangeStart = f.Path, line
+	m.status = fmt.Sprintf("range start %s:%d — move and press c to comment", f.Path, line)
+	m.refreshView()
+}
+
+// cycleCommentType moves from untagged through the configured types and back.
+func (m *model) cycleCommentType() {
+	if len(m.commentTypes) == 0 {
+		m.status = "no comment types configured"
+		return
+	}
+	idx := -1
+	for i, t := range m.commentTypes {
+		if t.ID == m.editType {
+			idx = i
+			break
+		}
+	}
+	idx++
+	if idx == len(m.commentTypes) {
+		m.editType = ""
+		m.status = "comment type: default"
+		return
+	}
+	m.editType = m.commentTypes[idx].ID
+	m.status = "comment type: " + m.commentTypes[idx].Label
+}
+
+// capturedSnippet stores the range context in the draft so exports, which run
+// without a diff, can show the same lines the reviewer saw.
+func (m *model) capturedSnippet(file string, start, end int, fallback string) string {
+	var out []string
+	for _, l := range m.diff.SnippetRange(file, start, end, 0) {
+		marker := " "
+		switch l.Kind {
+		case diffx.Added:
+			marker = "+"
+		case diffx.Deleted:
+			marker = "-"
+		}
+		out = append(out, marker+l.Content)
+	}
+	if len(out) == 0 && m.fileView && start > 0 {
+		for no := start; no <= end && no <= len(m.fileLines); no++ {
+			out = append(out, " "+m.fileLines[no-1])
+		}
+	}
+	if len(out) == 0 {
+		return fallback
+	}
+	return strings.Join(out, "\n")
+}
+
+// suggestionBlock inserts a fenced diff block seeded with the lines the
+// comment covers, so a reviewer can write the replacement in place.
+func (m *model) suggestionBlock() string {
+	var original []string
+	if m.editLine > 0 && m.editEnd > m.editLine {
+		for _, l := range m.diff.SnippetRange(m.editFile, m.editLine, m.editEnd, 0) {
+			if l.NewNo >= m.editLine && l.NewNo <= m.editEnd {
+				original = append(original, l.Content)
+			}
+		}
+	}
+	if len(original) == 0 && strings.TrimSpace(m.editContent) != "" {
+		original = append(original, m.editContent)
+	}
+	var b strings.Builder
+	b.WriteString("```diff\n")
+	for _, line := range original {
+		fmt.Fprintf(&b, "-%s\n", line)
+	}
+	b.WriteString("+ \n```\n")
+	return b.String()
+}
+
+// currentLineNo is the new-file line at the cursor, or zero in file view
+// without a selected line.
+func (m *model) currentLineNo() int {
+	if m.fileView {
+		if m.fileLineIdx >= 0 && m.fileLineIdx < len(m.fileLines) {
+			return m.fileLineIdx + 1
+		}
+		return 0
+	}
+	lines := m.currentLines()
+	if m.lineIdx >= 0 && m.lineIdx < len(lines) && lines[m.lineIdx].Anchorable() {
+		return lines[m.lineIdx].NewNo
+	}
+	return 0
 }
 
 // openReplyEditor reuses the editor overlay to append to a thread.
@@ -1210,6 +1380,10 @@ func (m *model) submitEditor() {
 		m.review.Remove(m.editID)
 	}
 	c := review.NewComment(m.editFile, m.editLine, body)
+	if m.editFileLevel {
+		c.Line = 0
+	}
+	c.EndLine, c.Type = m.editEnd, strings.TrimSpace(m.editType)
 	c.LineContent = m.editContent
 	if m.editID != "" {
 		for _, existing := range m.review.Comments {
@@ -1223,6 +1397,7 @@ func (m *model) submitEditor() {
 	m.saveDraft()
 	m.refreshView()
 	m.status = fmt.Sprintf("comment saved (%d total)", len(m.review.Comments))
+	m.editEnd, m.editType, m.editFileLevel = 0, "", false
 }
 
 // commentAtCursor returns the first thread pinned to the line under the cursor.
@@ -1548,6 +1723,29 @@ func (m *model) beginExport() tea.Cmd {
 		return nil
 	}
 	m.status = fmt.Sprintf("exported %d comment(s) to %s and %s", len(threads), filepath.Base(mdPath), filepath.Base(patchPath))
+	return nil
+}
+
+// beginClipboardExport copies the same numbered markdown as the file export.
+// When no platform clipboard tool works, it falls back to the export files so
+// the review is never lost and the status says where it went.
+func (m *model) beginClipboardExport() tea.Cmd {
+	threads := review.Unresolved(m.review)
+	if len(threads) == 0 {
+		m.status = "no unresolved comments to export"
+		return nil
+	}
+	tool, err := copyToClipboard(review.ExportMarkdown(m.review))
+	if err == nil {
+		m.status = fmt.Sprintf("copied %d comment(s) to clipboard via %s", len(threads), tool)
+		return nil
+	}
+	mdPath, _, err := review.Export(m.repoRoot, m.review)
+	if err != nil {
+		m.status = fmt.Sprintf("could not copy or export review: %v", err)
+		return nil
+	}
+	m.status = fmt.Sprintf("clipboard unavailable; exported %d comment(s) to %s", len(threads), filepath.Base(mdPath))
 	return nil
 }
 

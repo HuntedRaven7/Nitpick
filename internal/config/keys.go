@@ -24,7 +24,11 @@ const (
 	ActionNextFile       = "next_file"
 	ActionPrevFile       = "prev_file"
 	ActionAddComment     = "add_comment"
+	ActionRangeComment   = "range_comment"
+	ActionFileComment    = "file_comment"
 	ActionEditComment    = "edit_comment"
+	ActionSuggestion     = "suggestion"
+	ActionCommentType    = "comment_type"
 	ActionReply          = "reply"
 	ActionToggleResolve  = "toggle_resolve"
 	ActionResolveAll     = "resolve_all"
@@ -38,6 +42,8 @@ const (
 	ActionSubmit         = "submit"
 	ActionEditor         = "editor"
 	ActionExport         = "export"
+	ActionClipboard      = "clipboard"
+	ActionSideBySide     = "side_by_side"
 	ActionWatch          = "watch"
 	ActionToggleReviewed = "toggle_reviewed"
 	ActionInfoStrip      = "info_strip"
@@ -68,7 +74,11 @@ var keySpecs = map[string]keySpec{
 	ActionNextFile:       {key: "n", aliases: []string{"right"}},
 	ActionPrevFile:       {key: "p", aliases: []string{"left"}},
 	ActionAddComment:     {key: "c"},
+	ActionRangeComment:   {key: "shift+r"},
+	ActionFileComment:    {key: "shift+f"},
 	ActionEditComment:    {key: "e"},
+	ActionSuggestion:     {key: "ctrl+r"},
+	ActionCommentType:    {key: "ctrl+e"},
 	ActionReply:          {key: "r"},
 	ActionToggleResolve:  {key: "v"},
 	ActionResolveAll:     {key: "shift+v"},
@@ -82,6 +92,8 @@ var keySpecs = map[string]keySpec{
 	ActionSubmit:         {key: "ctrl+s"},
 	ActionEditor:         {key: "shift+e"},
 	ActionExport:         {key: "shift+x"},
+	ActionClipboard:      {key: "shift+c"},
+	ActionSideBySide:     {key: "shift+s"},
 	ActionWatch:          {key: "t"},
 	ActionToggleReviewed: {key: "m"},
 	ActionInfoStrip:      {key: "shift+i"},

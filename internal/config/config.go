@@ -17,6 +17,13 @@ type Defaults struct {
 	Agent  string `toml:"agent"`
 }
 
+// CommentType is one optional tag a reviewer can attach to a comment.
+type CommentType struct {
+	ID    string `toml:"id"`
+	Label string `toml:"label"`
+	Color string `toml:"color"`
+}
+
 // Template is a snippet offered in the comment editor.
 type Template struct {
 	Label string `toml:"label"`
@@ -33,11 +40,12 @@ type AgentOptions struct {
 
 // Config is the root configuration document.
 type Config struct {
-	Defaults  Defaults                `toml:"defaults"`
-	Templates []Template              `toml:"templates"`
-	Keys      map[string]string       `toml:"keys"`
-	Agents    map[string]AgentOptions `toml:"agents"`
-	Editor    string                  `toml:"editor"` // name or absolute path; falls back to $EDITOR, then vi
+	Defaults     Defaults                `toml:"defaults"`
+	Templates    []Template              `toml:"templates"`
+	CommentTypes []CommentType           `toml:"comment_types"`
+	Keys         map[string]string       `toml:"keys"`
+	Agents       map[string]AgentOptions `toml:"agents"`
+	Editor       string                  `toml:"editor"` // name or absolute path; falls back to $EDITOR, then vi
 	// Icons selects the icon set: "nerd-font" (default) or "ascii".
 	Icons string `toml:"icons"`
 	// RememberLastUsed preselects the session chosen in the previous run.
@@ -97,6 +105,18 @@ func (c Config) Validate() error {
 		if strings.TrimSpace(t.Label) == "" || strings.TrimSpace(t.Body) == "" {
 			return fmt.Errorf("templates[%d] needs both label and body", i)
 		}
+	}
+	seenTypes := map[string]bool{}
+	for i, t := range c.CommentTypes {
+		t.ID = strings.TrimSpace(t.ID)
+		c.CommentTypes[i].ID = t.ID
+		if t.ID == "" || strings.TrimSpace(t.Label) == "" {
+			return fmt.Errorf("comment_types[%d] needs both id and label", i)
+		}
+		if seenTypes[t.ID] {
+			return fmt.Errorf("comment_types[%d] has duplicate id %q", i, t.ID)
+		}
+		seenTypes[t.ID] = true
 	}
 	switch c.Icons {
 	case "", "nerd-font", "ascii":

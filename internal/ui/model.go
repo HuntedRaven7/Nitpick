@@ -159,9 +159,11 @@ type model struct {
 	searchPrior         diffAnchor
 	// commentOffset is the first comment-pane line shown when the thread
 	// list is taller than the pane.
-	commentOffset int
-	vp            viewport.Model
-	wordDiff      bool
+	commentOffset  int
+	vp             viewport.Model
+	wordDiff       bool
+	sideBySide     bool
+	diffRowForLine []int
 
 	fileView    bool
 	fileLines   []string
@@ -178,12 +180,18 @@ type model struct {
 	templateOpen     bool
 	templateIdx      int
 	templates        []review.Template
+	commentTypes     []config.CommentType
+	rangeFile        string
+	rangeStart       int
 	defaultAgent     string
 	favorites        []string
 	rememberLastUsed bool
 	lastUsed         review.LastUsed
 	editFile         string
 	editLine         int
+	editEnd          int
+	editType         string
+	editFileLevel    bool
 	editContent      string
 	externalEditor   string
 	editID           string

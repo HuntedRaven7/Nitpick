@@ -183,6 +183,41 @@ func (d Diff) Snippet(file string, line int, pad int) []DiffLine {
 	return nil
 }
 
+// SnippetRange returns the changed lines covered by an inclusive line range,
+// with up to `pad` lines of context on each side. Deleted lines inside the
+// covered hunk span are kept so the prompt shows the replacement context.
+func (d Diff) SnippetRange(file string, start, end, pad int) []DiffLine {
+	if end < start {
+		start, end = end, start
+	}
+	low, high := start-pad, end+pad
+	if low < 1 {
+		low = 1
+	}
+	for _, f := range d.Files {
+		if f.Path != file {
+			continue
+		}
+		var out []DiffLine
+		for _, h := range f.Hunks {
+			lo, hi := -1, -1
+			for i, l := range h.Lines {
+				if l.Anchorable() && l.NewNo >= low && l.NewNo <= high {
+					if lo < 0 {
+						lo = i
+					}
+					hi = i
+				}
+			}
+			if lo >= 0 {
+				out = append(out, h.Lines[lo:hi+1]...)
+			}
+		}
+		return out
+	}
+	return nil
+}
+
 func hunkStarts(header string) (oldNo, newNo int) {
 	fields := strings.Fields(header)
 	for _, field := range fields {
