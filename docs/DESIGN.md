@@ -72,13 +72,15 @@ before it changes state.
 
 ## Delivery
 
-Headless continue: `opencode run --session ID`, `claude -p --resume ID`,
-`codex exec resume ID`, `pi --session ID --print`, `copilot -p PROMPT --resume=ID`.
-`codex exec resume ID`, `pi --session ID --print`, `cline --id ID`. All with `cmd.Dir = repoRoot`.
-`codex exec resume ID`, `pi --session ID --print`, `cn -p --fork ID`.
-`codex exec resume ID`, `pi --session ID --print`, `cursor-agent -p --resume ID`.
-`codex exec resume ID`, `pi --session ID --print`, `gemini -p --resume ID`. All with `cmd.Dir = repoRoot`.
-All with `cmd.Dir = repoRoot`.
+Each harness sets `cmd.Dir = repoRoot`. Resume, permission, and session flags stay in argv. The prompt goes on stdin where that CLI documents stdin prompt input. Claude's stdin-only path is inferred from its headless docs. Continue's `--fork <id>` flag is not verified by the cited docs.
+
+| Prompt | Harnesses |
+| --- | --- |
+| stdin | `claude`, `codex`, `pi`, `copilot`, `cline`, `gemini`, `amp`, `roo` |
+| argv | `opencode`, `cursor`, `kilo`, `windsurf`, `aider`, `continue` |
+
+`roo` uses its documented NDJSON `--stdin-prompt-stream` command. Source links and both caveats are in [the evidence log](prompt-stdin-evidence.md). The Continue flag has a [reported issue](https://github.com/continuedev/continue/issues/13542).
+
 `--dry-run` prints the prompt instead of sending (used for safe local verification).
 
 ## Full-file view

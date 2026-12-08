@@ -130,18 +130,18 @@ func TestSendStreamCommands(t *testing.T) {
 	got := strings.Split(strings.TrimSpace(string(data)), "\n")
 	want := []string{
 		"run --session ses_42 explain this",
-		"-p --resume ses_42 --permission-mode acceptEdits explain this",
-		"exec resume ses_42 explain this",
-		"--print --session ses_42 explain this",
-		"-p explain this --resume=ses_42",
-		"--id ses_42 explain this",
+		"-p --resume ses_42 --permission-mode acceptEdits",
+		"exec resume ses_42 -",
+		"--print --session ses_42",
+		"--resume=ses_42",
+		"--id ses_42",
 		"-p --fork ses_42 explain this",
 		"-p --resume ses_42 explain this",
-		"-p --approval-mode auto_edit --resume ses_42 explain this",
+		"--approval-mode auto_edit --resume ses_42",
 		"--yes-always --restore-chat-history --chat-history-file .aider.chat.history.md --message explain this",
-		"threads continue ses_42 -x explain this",
+		"threads continue ses_42 -x",
 		"run --session ses_42 explain this",
-		"--print --session-id ses_42 explain this",
+		"--print --session-id ses_42 --stdin-prompt-stream --output-format stream-json",
 		"--print --resume ses_42 explain this",
 	}
 	if len(got) != len(want) {

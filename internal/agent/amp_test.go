@@ -98,9 +98,9 @@ func TestAmpDetectAndSend(t *testing.T) {
 	}
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
 	want := []string{
-		"threads continue thr_1 -x explain this",
-		"-x hello",
-		"threads continue thr_1 -x streamed",
+		"threads continue thr_1 -x",
+		"-x",
+		"threads continue thr_1 -x",
 	}
 	if len(lines) != len(want) {
 		t.Fatalf("got %d commands: %q", len(lines), lines)

@@ -81,19 +81,29 @@ func rooSessionsIn(base, repoRoot string) ([]Session, error) {
 	return sessions, nil
 }
 
-func rooArgs(sessionID, prompt string) []string {
+func rooArgs(sessionID string) []string {
 	args := []string{"roo", "--print"}
 	if sessionID != "" {
 		args = append(args, "--session-id", sessionID)
 	}
-	return append(args, prompt)
+	return append(args, "--stdin-prompt-stream", "--output-format", "stream-json")
+}
+
+// rooStdinPrompt wraps the prompt in the NDJSON start command Roo reads.
+func rooStdinPrompt(prompt string) string {
+	line, _ := json.Marshal(map[string]string{
+		"command":   "start",
+		"requestId": "1",
+		"prompt":    prompt,
+	})
+	return string(line) + "\n"
 }
 
 func (Roo) Send(ctx context.Context, repoRoot, sessionID, prompt string) error {
-	_, err := runHarness(ctx, repoRoot, rooArgs(sessionID, prompt)...)
+	_, err := runHarnessWithStdin(ctx, repoRoot, rooStdinPrompt(prompt), rooArgs(sessionID)...)
 	return err
 }
 
 func (Roo) SendStream(ctx context.Context, repoRoot, sessionID, prompt string) (*Stream, error) {
-	return runHarnessStream(ctx, repoRoot, rooArgs(sessionID, prompt)...)
+	return runHarnessWithStdinStream(ctx, repoRoot, rooStdinPrompt(prompt), rooArgs(sessionID)...)
 }

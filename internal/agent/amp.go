@@ -92,19 +92,19 @@ func ampSessionsIn(base, repoRoot string) ([]Session, error) {
 
 // ampArgs resumes a thread with `amp threads continue <id> -x`, the form Amp
 // documents for headless follow-ups. A new session leaves out the subcommand.
-func ampArgs(sessionID, prompt string) []string {
+func ampArgs(sessionID string) []string {
 	args := []string{"amp"}
 	if sessionID != "" {
 		args = append(args, "threads", "continue", sessionID)
 	}
-	return append(args, "-x", prompt)
+	return append(args, "-x")
 }
 
 func (Amp) Send(ctx context.Context, repoRoot, sessionID, prompt string) error {
-	_, err := runHarness(ctx, repoRoot, ampArgs(sessionID, prompt)...)
+	_, err := runHarnessWithStdin(ctx, repoRoot, prompt, ampArgs(sessionID)...)
 	return err
 }
 
 func (Amp) SendStream(ctx context.Context, repoRoot, sessionID, prompt string) (*Stream, error) {
-	return runHarnessStream(ctx, repoRoot, ampArgs(sessionID, prompt)...)
+	return runHarnessWithStdinStream(ctx, repoRoot, prompt, ampArgs(sessionID)...)
 }

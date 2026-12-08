@@ -32,18 +32,18 @@ func TestSendCommands(t *testing.T) {
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
 	want := []string{
 		"run --session ses_42 explain this",
-		"-p --resume ses_42 --permission-mode acceptEdits explain this",
-		"exec resume ses_42 explain this",
-		"--print --session ses_42 explain this",
-		"-p explain this --resume=ses_42",
-		"--id ses_42 explain this",
+		"-p --resume ses_42 --permission-mode acceptEdits",
+		"exec resume ses_42 -",
+		"--print --session ses_42",
+		"--resume=ses_42",
+		"--id ses_42",
 		"-p --fork ses_42 explain this",
 		"-p --resume ses_42 explain this",
-		"-p --approval-mode auto_edit --resume ses_42 explain this",
+		"--approval-mode auto_edit --resume ses_42",
 		"--yes-always --restore-chat-history --chat-history-file .aider.chat.history.md --message explain this",
-		"threads continue ses_42 -x explain this",
+		"threads continue ses_42 -x",
 		"run --session ses_42 explain this",
-		"--print --session-id ses_42 explain this",
+		"--print --session-id ses_42 --stdin-prompt-stream --output-format stream-json",
 		"--print --resume ses_42 explain this",
 	}
 	if len(lines) != len(want) {
@@ -76,7 +76,8 @@ func TestSendNewSessionOmitsResume(t *testing.T) {
 func TestClineSendNewSessionOmitsID(t *testing.T) {
 	bin := t.TempDir()
 	logFile := filepath.Join(bin, "args.log")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + logFile + "\n"
+	stdinFile := filepath.Join(bin, "stdin.log")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + logFile + "\ncat > " + stdinFile + "\n"
 	if err := os.WriteFile(filepath.Join(bin, "cline"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +86,11 @@ func TestClineSendNewSessionOmitsID(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(logFile)
-	if strings.TrimSpace(string(data)) != "hello" {
-		t.Errorf("new session command = %q, want %q", data, "hello")
+	if strings.TrimSpace(string(data)) != "" {
+		t.Errorf("new session command = %q, want no arguments", data)
+	}
+	stdin, _ := os.ReadFile(stdinFile)
+	if strings.TrimSpace(string(stdin)) != "hello" {
+		t.Errorf("new session stdin = %q, want hello", stdin)
 	}
 }
