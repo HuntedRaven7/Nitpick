@@ -66,20 +66,19 @@ func (Cline) ListSessions(repoRoot string) ([]Session, error) {
 	return sessions, nil
 }
 
-func clineArgs(sessionID, prompt string) []string {
+func clineArgs(sessionID string) []string {
 	args := []string{"cline"}
 	if sessionID != "" {
 		args = append(args, "--id", sessionID)
 	}
-	args = append(args, prompt)
 	return args
 }
 
 func (Cline) Send(ctx context.Context, repoRoot, sessionID, prompt string) error {
-	_, err := runHarness(ctx, repoRoot, clineArgs(sessionID, prompt)...)
+	_, err := runHarnessWithStdin(ctx, repoRoot, prompt, clineArgs(sessionID)...)
 	return err
 }
 
 func (Cline) SendStream(ctx context.Context, repoRoot, sessionID, prompt string) (*Stream, error) {
-	return runHarnessStream(ctx, repoRoot, clineArgs(sessionID, prompt)...)
+	return runHarnessWithStdinStream(ctx, repoRoot, prompt, clineArgs(sessionID)...)
 }

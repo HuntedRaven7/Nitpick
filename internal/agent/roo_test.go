@@ -94,9 +94,9 @@ func TestRooDetectAndSend(t *testing.T) {
 	data, _ := os.ReadFile(logFile)
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
 	want := []string{
-		"--print --session-id task-1 explain this",
-		"--print hello",
-		"--print --session-id task-1 streamed",
+		"--print --session-id task-1 --stdin-prompt-stream",
+		"--print --stdin-prompt-stream",
+		"--print --session-id task-1 --stdin-prompt-stream",
 	}
 	if len(lines) != len(want) {
 		t.Fatalf("got %d commands: %q", len(lines), lines)

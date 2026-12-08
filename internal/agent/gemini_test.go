@@ -139,7 +139,7 @@ func TestGeminiSendCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := strings.TrimSpace(string(data)), "-p --approval-mode auto_edit --resume abc-123 explain this"; got != want {
+	if got, want := strings.TrimSpace(string(data)), "--approval-mode auto_edit --resume abc-123"; got != want {
 		t.Errorf("args = %q, want %q", got, want)
 	}
 	if err := (Gemini{}).Send(context.Background(), root, "", "hello"); err != nil {

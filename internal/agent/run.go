@@ -58,11 +58,20 @@ func commandAt(ctx context.Context, dir string, stdin io.Reader, bin string, arg
 	return cmd
 }
 
+// harnessBinary resolves a built-in CLI name.
+func harnessBinary(name string) (string, error) {
+	bin := resolveBinary(name)
+	if bin == "" {
+		return "", fmt.Errorf("%s not found on PATH or in a Homebrew prefix", name)
+	}
+	return bin, nil
+}
+
 // harnessCmd builds a delivery command for a binary on PATH, with no stdin.
 func harnessCmd(ctx context.Context, dir string, args ...string) (*exec.Cmd, error) {
-	bin := resolveBinary(args[0])
-	if bin == "" {
-		return nil, fmt.Errorf("%s not found on PATH or in a Homebrew prefix", args[0])
+	bin, err := harnessBinary(args[0])
+	if err != nil {
+		return nil, err
 	}
 	return commandAt(ctx, dir, nil, bin, args[1:]...), nil
 }
@@ -96,6 +105,24 @@ func runHarness(ctx context.Context, dir string, args ...string) (string, error)
 		return "", err
 	}
 	return runCmd(cmd, args[0], args[1:])
+}
+
+// runHarnessWithStdin sends the prompt on stdin instead of argv, so another
+// local user cannot read it from the process argument list.
+func runHarnessWithStdin(ctx context.Context, dir, prompt string, args ...string) (string, error) {
+	bin, err := harnessBinary(args[0])
+	if err != nil {
+		return "", err
+	}
+	return runCommand(ctx, dir, args[0], strings.NewReader(prompt), bin, args[1:]...)
+}
+
+func runHarnessWithStdinStream(ctx context.Context, dir, prompt string, args ...string) (*Stream, error) {
+	bin, err := harnessBinary(args[0])
+	if err != nil {
+		return nil, err
+	}
+	return streamCommand(ctx, dir, args[0], strings.NewReader(prompt), bin, args[1:]...)
 }
 
 // Stream is a running delivery whose combined stdout and stderr are read as

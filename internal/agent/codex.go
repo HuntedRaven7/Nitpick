@@ -78,19 +78,19 @@ func codexSessionsIn(base, repoRoot string) ([]Session, error) {
 	return sessions, nil
 }
 
-func codexArgs(sessionID, prompt string) []string {
+func codexArgs(sessionID string) []string {
 	args := []string{"codex", "exec"}
 	if sessionID != "" {
 		args = append(args, "resume", sessionID)
 	}
-	return append(args, prompt)
+	return append(args, "-")
 }
 
 func (Codex) Send(ctx context.Context, repoRoot, sessionID, prompt string) error {
-	_, err := runHarness(ctx, repoRoot, codexArgs(sessionID, prompt)...)
+	_, err := runHarnessWithStdin(ctx, repoRoot, prompt, codexArgs(sessionID)...)
 	return err
 }
 
 func (Codex) SendStream(ctx context.Context, repoRoot, sessionID, prompt string) (*Stream, error) {
-	return runHarnessStream(ctx, repoRoot, codexArgs(sessionID, prompt)...)
+	return runHarnessWithStdinStream(ctx, repoRoot, prompt, codexArgs(sessionID)...)
 }

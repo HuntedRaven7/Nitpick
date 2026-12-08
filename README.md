@@ -112,27 +112,31 @@ A comment made in file view stores its source line so the delivered prompt still
 ## Send comments
 
 Press `s` to open one session list with sessions from every detected agent, each marked with that agent's Nerd Font icon. The highlighted session determines both the agent and the conversation to resume; Nitpick formats the comments with the file, line number, and a short diff snippet, then runs that agent in print mode against the chosen session.
-Built-in agent CLIs receive the review prompt as an argument, so another local user can read it from the process list. Use a private machine, or a plugin whose `send` command reads the prompt from stdin, when the review is sensitive.
+`claude`, `codex`, `pi`, `copilot`, `cline`, `gemini`, `amp`, and `roo` read the review prompt from stdin. Another local user cannot read that prompt from the process argument list.
+
+`opencode`, `cursor`, `kilo`, `windsurf`, `aider`, and `continue` still pass the prompt as an argument. Use a private machine, or a plugin whose `send` command reads the prompt from stdin, when the review is sensitive. [Prompt delivery evidence](docs/prompt-stdin-evidence.md) lists the source for each CLI.
 
 The first entry in the session list is **New session**. It starts a fresh conversation instead of resuming one. Type in the session picker to filter the list by title or session ID; `enter` sends to the highlighted match and `esc` clears the filter. If discovery finds no sessions, press `i` in the session picker to type or paste a session ID directly.
 Each detected agent has its own **New session** entry, which starts a fresh conversation instead of resuming one. Press `i` to type or paste a session ID directly for the agent of the highlighted row.
 
 Nitpick detects agents by looking for their binaries on `PATH`. Sessions come from each agent's own storage:
 
-| Agent | Session source | Delivery command |
-| --- | --- | --- |
-| `opencode` | `opencode session list --format json` | `opencode run --session <id> <prompt>` |
-| `claude` | `~/.claude/projects/**/*.jsonl` | `claude -p --resume <id> --permission-mode acceptEdits <prompt>` |
-| `codex` | `~/.codex/sessions/**/*.jsonl` | `codex exec resume <id> <prompt>` |
-| `pi` | `~/.pi/agent/sessions/**/*.jsonl` | `pi --print --session <id> <prompt>` |
-| `copilot` | `~/.copilot/session-state/<id>/{workspace.yaml,events.jsonl}` | `copilot -p <prompt> --resume=<id>` |
-| `cline` | `cline history --json` | `cline --id <id> <prompt>` |
-| `cursor` | `~/.cursor/projects/<workspace>/agent-transcripts/**/*.jsonl` | `cursor-agent -p --resume <id> <prompt>` |
-| `gemini` | `~/.gemini/tmp/<project>/chats/*.json` or `*.jsonl` | `gemini -p --approval-mode auto_edit --resume <id> <prompt>` |
-| `amp` | `~/.local/share/amp/threads/*.json` | `amp threads continue <id> -x <prompt>` |
-| `kilo` | `kilo session list --format json --all` | `kilo run --session <id> <prompt>` |
-| `roo` | `~/.vscode-mock/global-storage/tasks/<id>/history_item.json` | `roo --print --session-id <id> <prompt>` |
-| `windsurf` | `~/.codeium/windsurf/cascade/*.pb` | `windsurf --print --resume <id> <prompt>` |
+| Agent | Session source | Delivery command | Prompt |
+| --- | --- | --- | --- |
+| `opencode` | `opencode session list --format json` | `opencode run --session <id> <prompt>` | argv |
+| `claude` | `~/.claude/projects/**/*.jsonl` | `claude -p --resume <id> --permission-mode acceptEdits` | stdin |
+| `codex` | `~/.codex/sessions/**/*.jsonl` | `codex exec resume <id> -` | stdin |
+| `pi` | `~/.pi/agent/sessions/**/*.jsonl` | `pi --print --session <id>` | stdin |
+| `copilot` | `~/.copilot/session-state/<id>/{workspace.yaml,events.jsonl}` | `copilot --resume=<id>` | stdin |
+| `cline` | `cline history --json` | `cline --id <id>` | stdin |
+| `cursor` | `~/.cursor/projects/<workspace>/agent-transcripts/**/*.jsonl` | `cursor-agent -p --resume <id> <prompt>` | argv |
+| `gemini` | `~/.gemini/tmp/<project>/chats/*.json` or `*.jsonl` | `gemini --approval-mode auto_edit --resume <id>` | stdin |
+| `amp` | `~/.local/share/amp/threads/*.json` | `amp threads continue <id> -x` | stdin |
+| `kilo` | `kilo session list --format json --all` | `kilo run --session <id> <prompt>` | argv |
+| `roo` | `~/.vscode-mock/global-storage/tasks/<id>/history_item.json` | `roo --print --session-id <id> --stdin-prompt-stream` | stdin (NDJSON) |
+| `windsurf` | `~/.codeium/windsurf/cascade/*.pb` | `windsurf --print --resume <id> <prompt>` | argv |
+| `aider` | `.aider.chat.history.md` | `aider --yes-always --restore-chat-history --chat-history-file .aider.chat.history.md --message <prompt>` | argv |
+| `continue` | `~/.continue/sessions/*.json` | `cn -p --fork <id> <prompt>` | argv |
 
 Nitpick filters sessions to the repository root, including sessions started in subdirectories or through symlinks. A `New session` choice leaves out the resume flag.
 
