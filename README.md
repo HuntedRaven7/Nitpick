@@ -4,6 +4,29 @@ Nitpick is a terminal review tool for diffs written by coding agents. You read t
 
 Nitpick uses Bubble Tea, Bubbles, and Lip Gloss. It detects which agent CLIs are installed and shows a Nerd Font glyph next to each one.
 
+## How a review flows
+
+Nitpick turns a diff into an agent message in four steps:
+
+```mermaid
+flowchart LR
+    source[Diff source<br/>working tree, staged, ref, or PR] --> comments[Line comments<br/>pinned with c, saved to .nitpick/review.json]
+    comments --> prompt[Formatted prompt<br/>file, line number, and diff snippet]
+    prompt --> session[Chosen agent session<br/>send with s; the agent resumes that session]
+```
+
+You pick the source, pin comments on the lines that need attention, and choose a session. Nitpick formats those comments with their file and line context and hands the prompt to the agent whose session you picked.
+
+## Demo
+
+A short terminal recording shows the flow better than a flag list. To add one:
+
+1. Record a review session. [`vhs`](https://github.com/charmbracelet/vhs) works well: write the keystrokes in a `.tape` file and run `vhs demo.tape`. `asciinema rec` followed by a cast-to-GIF conversion is another option.
+2. Save the GIF as `docs/demo.gif` in this repository.
+3. Embed it in this section with `![Nitpick demo](docs/demo.gif)`.
+
+No GIF is committed in this change; this section records where the demo will go.
+
 ## Install
 
 You need Go 1.26 or newer. The agent names use Nerd Font glyphs, so use a terminal with a patched font.
