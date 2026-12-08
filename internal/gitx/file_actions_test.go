@@ -134,3 +134,47 @@ func TestUnknownFileAction(t *testing.T) {
 		t.Fatal("unknown action succeeded")
 	}
 }
+
+func TestDiscardFileTreatsPathspecMagicLiterally(t *testing.T) {
+	magic := ":(exclude)keep.txt"
+	t.Run("tracked path", func(t *testing.T) {
+		root := initRepo(t)
+		writeFile(t, root, magic, "magic\n")
+		gitOut(t, root, "add", ":(literal)"+magic)
+		gitOut(t, root, "commit", "-qm", "add magic path")
+		writeFile(t, root, magic, "magic changed\n")
+		writeFile(t, root, "tracked.txt", "changed\n")
+		writeFile(t, root, "u.txt", "untracked\n")
+		if err := DiscardFile.Apply(root, magic); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := os.ReadFile(filepath.Join(root, "tracked.txt")); err != nil || string(got) != "changed\n" {
+			t.Errorf("tracked.txt = %q, %v; want unchanged edited content", got, err)
+		}
+		if got, err := os.ReadFile(filepath.Join(root, "u.txt")); err != nil || string(got) != "untracked\n" {
+			t.Errorf("u.txt = %q, %v; want unchanged untracked content", got, err)
+		}
+		if got, err := os.ReadFile(filepath.Join(root, magic)); err != nil || string(got) != "magic\n" {
+			t.Errorf("magic path = %q, %v; want HEAD content", got, err)
+		}
+	})
+	t.Run("untracked path", func(t *testing.T) {
+		root := t.TempDir()
+		gitOut(t, root, "init", "-q")
+		writeFile(t, root, "keep.txt", "keep\n")
+		writeFile(t, root, magic, "new\n")
+		writeFile(t, root, "u.txt", "untracked\n")
+		if err := DiscardFile.Apply(root, magic); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := os.ReadFile(filepath.Join(root, "keep.txt")); err != nil || string(got) != "keep\n" {
+			t.Errorf("keep.txt = %q, %v; want unchanged content", got, err)
+		}
+		if _, err := os.Stat(filepath.Join(root, "u.txt")); err != nil {
+			t.Errorf("u.txt was removed: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(root, magic)); !os.IsNotExist(err) {
+			t.Errorf("magic path still exists: %v", err)
+		}
+	})
+}
