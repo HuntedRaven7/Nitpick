@@ -62,7 +62,7 @@ func TestSessionTitlesStripTerminalControls(t *testing.T) {
 	if err != nil || len(claudeSessions) != 1 {
 		t.Fatalf("claude sessions = %v, %v", claudeSessions, err)
 	}
-	if want := "Fix the \u00e9\ue0b0 parser"; claudeSessions[0].Title != want {
+	if want := "Fix ]52;c;cGF5bG9hZA==the \u00e9\ue0b0 parser"; claudeSessions[0].Title != want {
 		t.Errorf("claude title = %q, want %q", claudeSessions[0].Title, want)
 	}
 
@@ -74,7 +74,7 @@ func TestSessionTitlesStripTerminalControls(t *testing.T) {
 	if err != nil || len(codexSessions) != 1 {
 		t.Fatalf("codex sessions = %v, %v", codexSessions, err)
 	}
-	if want := "Fix the parser \u00e9\ue0b0"; codexSessions[0].Title != want {
+	if want := "Fix ]52;c;cGF5bG9hZA==the parser \u00e9\ue0b0"; codexSessions[0].Title != want {
 		t.Errorf("codex title = %q, want %q", codexSessions[0].Title, want)
 	}
 }

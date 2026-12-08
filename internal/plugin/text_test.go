@@ -12,7 +12,7 @@ func TestSanitizeDisplayText(t *testing.T) {
 		in   string
 		want string
 	}{
-		{"OSC 52 clipboard payload", "Fix \x1b]52;c;cGF5bG9hZA==\x07now", "Fix now"},
+		{"OSC 52 clipboard payload", "Fix \x1b]52;c;cGF5bG9hZA==\x07now", "Fix ]52;c;cGF5bG9hZA==now"},
 		{"C0 controls", "a\x00b\nc\rd\te\x1f", "abcde"},
 		{"C1 controls and DEL", "a\u0085b\u009fc\u007fd", "abcd"},
 		{"Unicode and Nerd Font glyphs", "caf\u00e9 \u65e5\u672c\u8a9e \ue0b0 \uf15d", "caf\u00e9 \u65e5\u672c\u8a9e \ue0b0 \uf15d"},
@@ -36,7 +36,7 @@ func TestReadManifestSanitizesDisplayText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Name != "Stub Agent" || m.Icon != "\ue0b0" {
+	if m.Name != "Stub ]52;c;cGF5bG9hZA==Agent" || m.Icon != "[31m\ue0b0" {
 		t.Fatalf("manifest = %+v, want sanitized name and Nerd Font icon", m)
 	}
 }

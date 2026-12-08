@@ -53,7 +53,7 @@ func (Kilo) ListSessions(repoRoot string) ([]Session, error) {
 		}
 		sessions = append(sessions, Session{
 			ID:        s.ID,
-			Title:     title,
+			Title:     sanitizeTitle(title),
 			Directory: s.Directory,
 			UpdatedAt: time.UnixMilli(s.Updated),
 		})

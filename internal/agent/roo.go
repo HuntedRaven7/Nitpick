@@ -72,7 +72,7 @@ func rooSessionsIn(base, repoRoot string) ([]Session, error) {
 		}
 		sessions = append(sessions, Session{
 			ID:        id,
-			Title:     title,
+			Title:     sanitizeTitle(title),
 			Directory: raw.Workspace,
 			UpdatedAt: updated,
 		})

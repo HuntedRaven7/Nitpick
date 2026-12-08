@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -94,6 +95,13 @@ func TestKiloDetectAndSend(t *testing.T) {
 	stream, err := (Kilo{}).SendStream(context.Background(), root, "ses_42", "streamed")
 	if err != nil {
 		t.Fatal(err)
+	}
+	for {
+		if _, err := stream.ReadLine(); err == io.EOF {
+			break
+		} else if err != nil {
+			t.Fatal(err)
+		}
 	}
 	stream.Close()
 

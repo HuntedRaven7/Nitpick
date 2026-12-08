@@ -106,6 +106,7 @@ type Stream struct {
 	pr   *os.File
 	br   *bufio.Reader
 	args []string
+	eof  bool
 }
 
 // runHarnessStream starts an agent CLI with its output connected to a pipe.
@@ -143,8 +144,11 @@ func streamCmd(cmd *exec.Cmd, label string, args []string) (*Stream, error) {
 // ReadLine returns the next output line, including its trailing newline.
 func (s *Stream) ReadLine() (string, error) {
 	line, err := s.br.ReadString('\n')
-	if err == io.EOF && line != "" {
-		return line, nil
+	if err == io.EOF {
+		if line != "" {
+			return line, nil
+		}
+		s.eof = true
 	}
 	return line, err
 }
@@ -153,8 +157,14 @@ func (s *Stream) ReadLine() (string, error) {
 // returns io.EOF, or to cancel a delivery that is still producing output.
 func (s *Stream) Close() error {
 	s.pr.Close()
+	// Cancel a delivery that is still producing output. After EOF the process
+	// is finishing on its own, so its real exit status stays visible.
+	cancelled := !s.eof
+	if cancelled {
+		_ = s.cmd.Process.Kill()
+	}
 	err := s.cmd.Wait()
-	if err != nil {
+	if err != nil && !cancelled {
 		return fmt.Errorf("%s %s: %w", s.args[0], strings.Join(s.args[1:], " "), err)
 	}
 	return nil

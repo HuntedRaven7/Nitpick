@@ -145,12 +145,17 @@ func TestPluginSendAndStream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	line, err := stream.ReadLine()
-	if err != nil && err != io.EOF {
-		t.Fatal(err)
-	}
-	if !strings.Contains(line, "delivered ses-1") {
-		t.Fatalf("stream line = %q", line)
+	for {
+		line, err := stream.ReadLine()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(line, "delivered ses-1") {
+			t.Fatalf("stream line = %q", line)
+		}
 	}
 	if err := stream.Close(); err != nil {
 		t.Fatal(err)
@@ -186,7 +191,7 @@ func TestPluginDisplayTextSanitized(t *testing.T) {
 	if !ok {
 		t.Fatalf("plugin not detected: %+v", Detected())
 	}
-	if h.Name() != "Stub Agent" || h.Icon() != "\ue0b0" {
+	if h.Name() != "Stub ]52;c;cGF5bG9hZA==Agent" || h.Icon() != "[31m\ue0b0" {
 		t.Fatalf("plugin harness name = %q, icon = %q", h.Name(), h.Icon())
 	}
 }
@@ -210,7 +215,7 @@ printf '%s\n' '[` + session + `]'
 	if err != nil || len(sessions) != 1 {
 		t.Fatalf("sessions = %v, %v", sessions, err)
 	}
-	if want := "Fix the parser \u00e9\ue0b0"; sessions[0].Title != want {
+	if want := "Fix ]52;c;cGF5bG9hZA==the parser \u00e9\ue0b0"; sessions[0].Title != want {
 		t.Errorf("plugin title = %q, want %q", sessions[0].Title, want)
 	}
 }

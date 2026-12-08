@@ -178,13 +178,15 @@ func TestRunHarnessStreamCloseCancelsPendingOutput(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Close: %v", err)
 		}
-		if elapsed := time.Since(start); elapsed > 2*time.Second {
+		elapsed := time.Since(start)
+		t.Logf("Close cancelled the pending delivery in %v", elapsed)
+		if elapsed > 2*time.Second {
 			t.Fatalf("Close took %v, want under 2s", elapsed)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("Close did not cancel the pending delivery within 2s")
 	}
-	if state := stream.cmd.ProcessState; state == nil || !state.Exited() {
-		t.Fatalf("process was not reaped: %v", state)
+	if state := stream.cmd.ProcessState; state == nil {
+		t.Fatal("process was not reaped")
 	}
 }

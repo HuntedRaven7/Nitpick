@@ -76,7 +76,7 @@ func copilotSessionsIn(base, repoRoot string) ([]Session, error) {
 		}
 		sessions = append(sessions, Session{
 			ID:        entry.Name(),
-			Title:     title,
+			Title:     sanitizeTitle(title),
 			Directory: cwd,
 			UpdatedAt: updated,
 		})
