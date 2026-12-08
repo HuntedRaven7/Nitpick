@@ -45,6 +45,8 @@ const (
 	ActionClipboard      = "clipboard"
 	ActionSideBySide     = "side_by_side"
 	ActionWatch          = "watch"
+	ActionToggleReviewed = "toggle_reviewed"
+	ActionInfoStrip      = "info_strip"
 )
 
 // keySpec holds an action's built-in key and the alternate keystrokes the UI
@@ -72,7 +74,7 @@ var keySpecs = map[string]keySpec{
 	ActionNextFile:       {key: "n", aliases: []string{"right"}},
 	ActionPrevFile:       {key: "p", aliases: []string{"left"}},
 	ActionAddComment:     {key: "c"},
-	ActionRangeComment:   {key: "shift+c"},
+	ActionRangeComment:   {key: "shift+r"},
 	ActionFileComment:    {key: "shift+f"},
 	ActionEditComment:    {key: "e"},
 	ActionSuggestion:     {key: "ctrl+r"},
@@ -93,6 +95,8 @@ var keySpecs = map[string]keySpec{
 	ActionClipboard:      {key: "shift+c"},
 	ActionSideBySide:     {key: "shift+s"},
 	ActionWatch:          {key: "t"},
+	ActionToggleReviewed: {key: "m"},
+	ActionInfoStrip:      {key: "shift+i"},
 }
 
 // Controls that the UI always handles itself and that no action may claim.
@@ -102,7 +106,7 @@ var reservedKeys = map[string]string{
 	"backspace": "backspace is reserved for editing filters",
 	"ctrl+c":    "ctrl+c is reserved for quitting immediately",
 	"ctrl+j":    "ctrl+j is reserved for enter",
-	"/":         "/ is reserved for starting a file filter",
+	"/":         "/ is reserved for starting a diff search",
 }
 
 // KeyMap maps every action to its resolved key string.

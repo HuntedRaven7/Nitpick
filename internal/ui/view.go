@@ -57,6 +57,8 @@ func (m *model) render() string {
 			body = m.refView()
 		case screenReview:
 			body = m.reviewView()
+		case screenSearch:
+			body = m.reviewView() + "\n" + m.searchView()
 		case screenSession:
 			body = m.pickerView(m.sessionList.View())
 		case screenDraft:
@@ -87,7 +89,11 @@ func (m *model) render() string {
 	if m.showHelp {
 		body = m.helpOverlay()
 	}
-	return lipgloss.JoinVertical(lipgloss.Left, header, body, footer)
+	rows := []string{header, body}
+	if m.infoStrip {
+		rows = append(rows, m.infoStripView())
+	}
+	return lipgloss.JoinVertical(lipgloss.Left, append(rows, footer)...)
 }
 
 func (m model) headerView() string {
@@ -107,6 +113,16 @@ func (m model) headerView() string {
 			"  " + addedStyle.Render(fmt.Sprintf("+%d", stats.Additions)) +
 			"  " + deletedStyle.Render(fmt.Sprintf("-%d", stats.Deletions)) +
 			"  " + commentStyle.Render(fmt.Sprintf("%d unresolved", len(review.Unresolved(m.review))))
+		marked := 0
+		for _, f := range m.diff.Files {
+			if m.reviewed[f.Path] {
+				marked++
+			}
+		}
+		line += "  " + commentStyle.Render(fmt.Sprintf("%d/%d reviewed", marked, len(m.diff.Files)))
+	}
+	if m.searchQuery != "" {
+		line += "  " + accentStyle.Render("/"+m.searchQuery)
 	}
 	if m.fileView {
 		if f, ok := m.currentFile(); ok {
@@ -167,6 +183,10 @@ func (m model) footerHints() string {
 		if m.source == gitx.PR {
 			publishHint = " · " + k(config.ActionPublish) + " publish"
 		}
+		searchHint := "type to filter · / search"
+		if m.searchQuery != "" {
+			searchHint = k(config.ActionNextFile) + " next match · " + k(config.ActionNextUnresolved) + " prev match · esc clear search · type to filter"
+		}
 		if m.editing {
 			if m.templateOpen {
 				hints = k(config.ActionMoveDown) + "/" + k(config.ActionMoveUp) + " choose template · enter insert · esc back to editor"
@@ -175,8 +195,8 @@ func (m model) footerHints() string {
 			}
 		} else if m.fileView {
 			hints = k(config.ActionMoveDown) + "/" + k(config.ActionMoveUp) + " file lines · " + k(config.ActionWatch) + " watch · " + k(config.ActionCommentDown) + "/" + k(config.ActionCommentUp) + " or wheel scroll comments · enter open file · esc back to diff · " +
-				k(config.ActionNextFile) + "/" + k(config.ActionPrevFile) + " files · type / + path to filter · esc clear · " +
-				k(config.ActionNextUnresolved) + " next unresolved · " + k(config.ActionAddComment) + " comment · " + k(config.ActionRangeComment) + " range · " + k(config.ActionFileComment) + " file comment · " + k(config.ActionReply) + " reply · " +
+				k(config.ActionNextFile) + "/" + k(config.ActionPrevFile) + " files · " + searchHint + " · " +
+				k(config.ActionNextUnresolved) + " next unresolved · " + k(config.ActionToggleReviewed) + " reviewed · " + k(config.ActionInfoStrip) + " info · " + k(config.ActionAddComment) + " comment · " + k(config.ActionRangeComment) + " range · " + k(config.ActionFileComment) + " file comment · " + k(config.ActionReply) + " reply · " +
 				k(config.ActionToggleResolve) + " resolve · " + k(config.ActionResolveAll) + " resolve all · " + k(config.ActionEditComment) + " edit · " +
 				k(config.ActionDeleteComment) + " delete · " + k(config.ActionFileActions) + " actions · " + k(config.ActionEditor) + " editor · " + k(config.ActionExport) + " export · " + k(config.ActionClipboard) + " copy · " + k(config.ActionDrafts) + " drafts · " +
 				k(config.ActionSend) + " send" + publishHint + " · " + k(config.ActionQuit) + " quit"
@@ -184,8 +204,8 @@ func (m model) footerHints() string {
 			hints = k(config.ActionMoveDown) + "/" + k(config.ActionMoveUp) + " diff lines · " + k(config.ActionWordDiff) + " word diff · " + k(config.ActionSideBySide) + " side-by-side · " + k(config.ActionWatch) + " watch · " +
 				k(config.ActionCommentDown) + "/" + k(config.ActionCommentUp) + " or wheel scroll comments · enter open file · " +
 				kp(config.ActionHalfPageDown, config.ActionHalfPageUp) + " half page · " + k(config.ActionGoTop) + "/" + k(config.ActionGoBottom) + " top/bottom · " +
-				k(config.ActionNextFile) + "/" + k(config.ActionPrevFile) + " files · type / + path to filter · esc clear · " +
-				k(config.ActionNextUnresolved) + " next unresolved · " + k(config.ActionAddComment) + " comment · " + k(config.ActionRangeComment) + " range · " + k(config.ActionFileComment) + " file comment · " + k(config.ActionReply) + " reply · " +
+				k(config.ActionNextFile) + "/" + k(config.ActionPrevFile) + " files · " + searchHint + " · " +
+				k(config.ActionNextUnresolved) + " next unresolved · " + k(config.ActionToggleReviewed) + " reviewed · " + k(config.ActionInfoStrip) + " info · " + k(config.ActionAddComment) + " comment · " + k(config.ActionRangeComment) + " range · " + k(config.ActionFileComment) + " file comment · " + k(config.ActionReply) + " reply · " +
 				k(config.ActionToggleResolve) + " resolve · " + k(config.ActionResolveAll) + " resolve all · " + k(config.ActionEditComment) + " edit · " +
 				k(config.ActionDeleteComment) + " delete · " + k(config.ActionFileActions) + " actions · " + k(config.ActionEditor) + " editor · " + k(config.ActionExport) + " export · " + k(config.ActionClipboard) + " copy · " + k(config.ActionDrafts) + " drafts · " +
 				k(config.ActionSend) + " send" + publishHint + " · " + k(config.ActionQuit) + " quit"
@@ -198,6 +218,8 @@ func (m model) footerHints() string {
 		hints = "y confirm resolve all · enter/esc/n cancel"
 	case screenConfirmSend:
 		hints = "y/enter send · esc/n cancel"
+	case screenSearch:
+		hints = "type a diff query · enter apply · esc clear and restore cursor"
 	case screenRef:
 		if m.source == gitx.PR {
 			hints = "PR number or URL · enter confirm · esc back"
@@ -310,6 +332,39 @@ func (m model) refView() string {
 	return lipgloss.Place(m.width, max(4, m.height-4), lipgloss.Center, lipgloss.Center, box)
 }
 
+func (m model) searchView() string {
+	return lipgloss.NewStyle().Width(m.width).Render(
+		lipgloss.JoinVertical(lipgloss.Left,
+			titleStyle.Render("Search diff")+"  "+dimStyle.Render("enter apply · esc clear and restore cursor"),
+			accentStyle.Render(m.searchBuf)+dimStyle.Render("▍")))
+}
+
+// infoStripView renders the same key hints as the footer and help overlay as a
+// persistent, wrapped strip. It never keeps a second key table.
+func (m model) infoStripView() string {
+	var lines []string
+	var current string
+	for _, hint := range strings.Split(m.footerHints(), " · ") {
+		hint = strings.TrimSpace(hint)
+		if hint == "" {
+			continue
+		}
+		if current == "" {
+			current = hint
+		} else if lipgloss.Width(current)+lipgloss.Width(hint)+3 <= m.width {
+			current += " · " + hint
+		} else {
+			lines = append(lines, dimStyle.Render(current))
+			current = hint
+		}
+	}
+	if current != "" {
+		lines = append(lines, dimStyle.Render(current))
+	}
+	return lipgloss.NewStyle().Width(m.width).Border(lipgloss.NormalBorder(), true, false, false, false).Render(
+		lipgloss.JoinVertical(lipgloss.Left, lines...))
+}
+
 func (m model) sessionIDView() string {
 	label := "Session ID"
 	if m.chosen != nil {
@@ -410,6 +465,9 @@ func (m model) filesView() string {
 		marker := "  "
 		if count > 0 {
 			marker = threadMarker(m.threadsAt(f.Path)) + " "
+		}
+		if m.reviewed[f.Path] {
+			marker = addedStyle.Render("R") + " " + marker
 		}
 		fmt.Fprintf(&b, "%s%s\n", marker, name)
 	}
@@ -639,9 +697,9 @@ func (m *model) setDiffContent() {
 			} else {
 				rendered = append(rendered, renderDiffLine(l, i == m.lineIdx, marker, m.width/3))
 			}
-		}
-		if lo, hi, active := m.rangeBounds(f.Path); active && l.NewNo >= lo && l.NewNo <= hi {
-			rendered[len(rendered)-1] += " " + rangeStyle.Render("▐ range")
+			if lo, hi, active := m.rangeBounds(f.Path); active && l.NewNo >= lo && l.NewNo <= hi {
+				rendered[len(rendered)-1] += " " + rangeStyle.Render("▐ range")
+			}
 		}
 	}
 	m.vp.SetContent(strings.Join(rendered, "\n"))

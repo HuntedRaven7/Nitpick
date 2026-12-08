@@ -35,7 +35,7 @@ func submitBody(m *model, body string) *model {
 
 func TestRangeSelectionAnchorsCommentToSpan(t *testing.T) {
 	m := kindsModel(t)
-	m = send(m, tea.KeyPressMsg{Code: 'C', Mod: tea.ModShift, Text: "C"})
+	m = send(m, tea.KeyPressMsg{Code: 'R', Mod: tea.ModShift, Text: "R"})
 	if m.rangeStart == 0 {
 		t.Fatal("range key did not start a selection")
 	}
@@ -139,7 +139,7 @@ func TestCommentTypeCyclesAndDefaultsToUntagged(t *testing.T) {
 func TestCommentKindKeysAreBound(t *testing.T) {
 	keys := config.DefaultKeyMap()
 	for action, want := range map[string]string{
-		config.ActionRangeComment: "shift+c",
+		config.ActionRangeComment: "shift+r",
 		config.ActionFileComment:  "shift+f",
 		config.ActionSuggestion:   "ctrl+r",
 		config.ActionCommentType:  "ctrl+e",

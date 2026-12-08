@@ -252,7 +252,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.keys.IsKey(config.ActionQuit, key) && m.screen != screenSending && m.screen != screenRef && m.screen != screenSessionID &&
 			!(m.screen == screenSession && m.sessionFilter != "") &&
-			!(m.screen == screenReview && m.fileFilter != "") {
+			!(m.screen == screenReview && m.fileFilter != "") && m.screen != screenSearch {
 			return m, tea.Quit
 		}
 
@@ -265,6 +265,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateRef(key)
 		case screenReview:
 			return m.updateReview(msg, key)
+		case screenSearch:
+			return m.updateSearch(msg, key)
 		case screenSession:
 			return m.updateSession(msg, key)
 		case screenDraft:
@@ -317,6 +319,8 @@ func (m *model) updateWorktree(msg tea.KeyPressMsg, key string) (tea.Model, tea.
 				m.status = err.Error()
 			} else {
 				m.review = saved
+				m.reviewed = loadReviewed(m.draftPath)
+				m.clearSearch()
 			}
 		}
 		if m.source != "" {
@@ -395,6 +399,17 @@ func (m *model) reviewCommandKey(text string) bool {
 }
 
 func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cmd) {
+	// Search and the file-path filter are independent. Escape clears the most
+	// recent one first, so a reviewer can drop a search without losing a filter.
+	if key == "esc" && m.searchQuery != "" {
+		m.clearSearch()
+		m.status = "search cleared"
+		return m, nil
+	}
+	if key == "/" {
+		m.openSearch()
+		return m, nil
+	}
 	// File path filtering follows the session picker: type to filter,
 	// backspace trims, Escape clears. Once a filter is active, typed
 	// characters extend it instead of firing review commands.
@@ -407,7 +422,11 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 		m.setFileFilter(string(runes[:len(runes)-1]))
 		return m, nil
 	}
-	if text := keyText(key); text != "" && (m.fileFilter != "" || !m.reviewCommandKey(text)) {
+	// Once a filter is active, typed characters extend it instead of firing
+	// review commands. An active search is the exception: n/N and the other
+	// bound keys must keep their navigation meaning while both are in play.
+	if text := keyText(key); text != "" && (m.fileFilter != "" || !m.reviewCommandKey(text)) &&
+		(m.searchQuery == "" || !m.reviewCommandKey(text)) {
 		m.setFileFilter(m.fileFilter + text)
 		return m, nil
 	}
@@ -490,10 +509,21 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 		m.moveLine(-m.vp.VisibleLineCount())
 		return m, nil
 	case m.keys.IsKey(config.ActionNextFile, key):
-		m.changeFile(1)
+		if m.searchQuery != "" {
+			m.moveSearch(1)
+		} else {
+			m.changeFile(1)
+		}
 		return m, nil
 	case m.keys.IsKey(config.ActionPrevFile, key):
 		m.changeFile(-1)
+		return m, nil
+	case m.keys.IsKey(config.ActionToggleReviewed, key):
+		m.toggleReviewed()
+		return m, nil
+	case m.keys.IsKey(config.ActionInfoStrip, key):
+		m.infoStrip = !m.infoStrip
+		m.status = map[bool]string{true: "info strip on", false: "info strip off"}[m.infoStrip]
 		return m, nil
 	case m.keys.IsKey(config.ActionAddComment, key):
 		cmd := m.openEditor(true)
@@ -518,7 +548,11 @@ func (m *model) updateReview(msg tea.KeyPressMsg, key string) (tea.Model, tea.Cm
 	case m.keys.IsKey(config.ActionResolveAll, key):
 		return m.openResolveAllConfirmation()
 	case m.keys.IsKey(config.ActionNextUnresolved, key):
-		m.jumpToNextUnresolved()
+		if m.searchQuery != "" {
+			m.moveSearch(-1)
+		} else {
+			m.jumpToNextUnresolved()
+		}
 		return m, nil
 	case m.keys.IsKey(config.ActionDeleteComment, key):
 		m.deleteAtCursor()
@@ -850,6 +884,8 @@ func (m *model) switchDraft(name string) error {
 	}
 	m.draftPath = path
 	m.review = saved
+	m.reviewed = loadReviewed(path)
+	m.clearSearch()
 	return nil
 }
 
@@ -868,15 +904,7 @@ func (m *model) currentFile() (diffx.FileDiff, bool) {
 }
 
 func (m *model) currentLines() []diffx.DiffLine {
-	f, ok := m.currentFile()
-	if !ok || len(f.Hunks) == 0 {
-		return nil
-	}
-	var lines []diffx.DiffLine
-	for _, h := range f.Hunks {
-		lines = append(lines, h.Lines...)
-	}
-	return lines
+	return m.linesFor(m.fileIdx)
 }
 
 // resetFilePosition selects the first visible file and its first added line.

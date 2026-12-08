@@ -39,6 +39,7 @@ const (
 	screenConfirmSend
 	screenDraft
 	screenDraftName
+	screenSearch
 )
 
 type choice struct {
@@ -140,6 +141,22 @@ type model struct {
 	fileOffset int
 	fileFilter string
 	lineIdx    int
+
+	// reviewed holds paths the reviewer marked as reviewed. It is deliberately
+	// separate from resolved comment threads and persists in the local draft.
+	reviewed map[string]bool
+
+	// infoStrip keeps the full key hints for the current screen visible.
+	infoStrip bool
+
+	// searchQuery is the committed diff search; searchBuf is the text typed in
+	// the search prompt. searchPrior restores the cursor when search is cleared.
+	searchQuery         string
+	searchBuf           string
+	searchCouplesFilter bool
+	searchMatches       []searchMatch
+	searchMatchIdx      int
+	searchPrior         diffAnchor
 	// commentOffset is the first comment-pane line shown when the thread
 	// list is taller than the pane.
 	commentOffset  int
@@ -214,6 +231,7 @@ func New(root, draftPath string, saved review.Review, dryRun bool, preset gitx.S
 		keys:          config.DefaultKeyMap(),
 		source:        preset,
 		review:        saved,
+		reviewed:      loadReviewed(draftPath),
 		refBuf:        ref,
 		watchInterval: defaultWatchInterval,
 	}
@@ -429,10 +447,4 @@ func (m *model) innerHeight() int {
 // DefaultDraftPath is the draft location used when --review is not given.
 func DefaultDraftPath(root string) string {
 	return review.DefaultDraftPath(root)
-}
-
-func (m *model) saveDraft() {
-	if err := review.Save(m.draftPath, m.review); err != nil {
-		m.status = fmt.Sprintf("could not save draft: %v", err)
-	}
 }
