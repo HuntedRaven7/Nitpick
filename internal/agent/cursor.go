@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // Cursor discovers sessions in Cursor's local transcript store. Every CLI
@@ -122,9 +124,10 @@ func cursorLegacyArgs(sessionID, dir, promptPath string) []string {
 	return append(args, "Treat the file at "+promptPath+" as the complete review prompt and carry it out. Do not modify that file.")
 }
 
-// pathInside reports whether candidate is root or below it, ignoring case so
-// a differently-cased alias cannot escape the check on a case-insensitive volume.
+// pathInside reports whether candidate is root or below it, ignoring case and
+// Unicode normalization form so an alias cannot escape the check on macOS.
 func pathInside(root, candidate string) bool {
+	root, candidate = norm.NFC.String(root), norm.NFC.String(candidate)
 	rel, err := filepath.Rel(strings.ToLower(root), strings.ToLower(candidate))
 	if err != nil {
 		return false
