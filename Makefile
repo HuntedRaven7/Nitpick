@@ -7,7 +7,7 @@ ARGS    ?=
 
 BUILD_FLAGS := -trimpath -ldflags '-s -w'
 
-.PHONY: all build check test test-race vet fmt fmt-check tidy install run release nightly integration e2e-test property simulation model proofs fuzz-smoke test-ladder clean help
+.PHONY: all build check test test-race vet fmt fmt-check tidy tidy-check install run release nightly integration e2e-test property simulation model proofs fuzz-smoke test-ladder clean help
 
 all: build ## Build the binary (default).
 
@@ -15,7 +15,7 @@ build: ## Build bin/nitpick.
 	@mkdir -p $(BIN_DIR)
 	$(GO) build $(BUILD_FLAGS) -o $(BIN_DIR)/$(BINARY) $(PACKAGE)
 
-check: fmt-check vet test ## Check formatting, run vet, and run all tests.
+check: fmt-check tidy-check vet test ## Check formatting, tidy metadata, run vet, and run all tests.
 
 test: ## Run all tests.
 	$(GO) test ./...
@@ -39,6 +39,12 @@ fmt-check: ## Fail if any Go file is not formatted.
 
 tidy: ## Tidy go.mod and go.sum.
 	$(GO) mod tidy
+
+tidy-check: ## Fail if go.mod and go.sum are not tidy.
+	@if ! $(GO) mod tidy -diff; then \
+		echo "Run 'make tidy' to update go.mod and go.sum."; \
+		exit 1; \
+	fi
 
 install: ## Install nitpick into GOPATH/bin.
 	$(GO) install $(BUILD_FLAGS) $(PACKAGE)
