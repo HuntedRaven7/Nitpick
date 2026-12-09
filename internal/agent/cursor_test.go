@@ -85,3 +85,22 @@ func TestCursorSendNewSessionOmitsResume(t *testing.T) {
 		t.Errorf("command = %q, want %q", got, "--prompt-file <prompt-file> --yolo")
 	}
 }
+
+func TestPathInsideCaseAlias(t *testing.T) {
+	tests := []struct {
+		name, root, candidate string
+		want                  bool
+	}{
+		{"case alias inside", "/repo", "/REPO/tmpdir", true},
+		{"shared-prefix sibling", "/repo", "/repo-other/tmpdir", false},
+		{"different directory", "/repo", "/tmp/tmpdir", false},
+		{"root itself", "/repo", "/repo", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := pathInside(tt.root, tt.candidate); got != tt.want {
+				t.Errorf("pathInside(%q, %q) = %v, want %v", tt.root, tt.candidate, got, tt.want)
+			}
+		})
+	}
+}
