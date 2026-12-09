@@ -122,6 +122,16 @@ func cursorLegacyArgs(sessionID, dir, promptPath string) []string {
 	return append(args, "Treat the file at "+promptPath+" as the complete review prompt and carry it out. Do not modify that file.")
 }
 
+// pathInside reports whether candidate is root or below it, ignoring case so
+// a differently-cased alias cannot escape the check on a case-insensitive volume.
+func pathInside(root, candidate string) bool {
+	rel, err := filepath.Rel(strings.ToLower(root), strings.ToLower(candidate))
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+}
+
 // cursorLegacyPromptFile keeps the prompt outside the working tree so an agent
 // does not mistake it for part of the review. os.MkdirTemp uses mode 0700.
 // A TMPDIR inside the repository is rejected and retried outside it.
@@ -158,13 +168,7 @@ func cursorLegacyPromptFile(repoRoot, prompt string) (string, func(), error) {
 			cleanup()
 			return "", nil, err
 		}
-		rel, err := filepath.Rel(rootAbs, dirAbs)
-		if err != nil {
-			cleanup()
-			return "", nil, err
-		}
-		inside := rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
-		if inside {
+		if pathInside(rootAbs, dirAbs) {
 			cleanup()
 			if retried {
 				return "", nil, fmt.Errorf("prompt directory %s is inside repository %s", dirAbs, rootAbs)
