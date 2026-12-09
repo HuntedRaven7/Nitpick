@@ -104,3 +104,21 @@ func TestPathInsideCaseAlias(t *testing.T) {
 		})
 	}
 }
+
+func TestPathInsideUnicodeNormalization(t *testing.T) {
+	rootNFD := "/cafe\u0301"
+	rootNFC := "/caf\u00e9"
+	tests := []struct {
+		name, root, candidate string
+	}{
+		{"nfd root, nfc candidate", rootNFD, rootNFC + "/tmp"},
+		{"nfc root, nfd candidate", rootNFC, rootNFD + "/tmp"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if !pathInside(tt.root, tt.candidate) {
+				t.Errorf("pathInside(%q, %q) = false, want true", tt.root, tt.candidate)
+			}
+		})
+	}
+}
